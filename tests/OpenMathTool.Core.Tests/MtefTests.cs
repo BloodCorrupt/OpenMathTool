@@ -1,0 +1,166 @@
+using System.Buffers.Binary;
+using System.Text;
+using OpenMathTool.Core.Ast;
+using OpenMathTool.Core.Converters;
+using OpenMathTool.Core.Mtef;
+using Xunit;
+
+namespace OpenMathTool.Core.Tests;
+
+public class MtefTests
+{
+    [Fact]
+    public void MtefBinary_OleHeaderAndV5RoundTrip_PreservesAst()
+    {
+        var ast = MathNode.Row(
+            MathNode.Id("x"),
+            MathNode.Op("="),
+            MathNode.Fraction(
+                MathNode.Row(MathNode.Op("-"), MathNode.Id("b"), MathNode.Op("\u00B1"), MathNode.Radical(
+                    MathNode.Row(MathNode.Sup(MathNode.Id("b"), MathNode.Num("2")), MathNode.Op("-"), MathNode.Num("4"), MathNode.Id("a"), MathNode.Id("c")))),
+                MathNode.Row(MathNode.Num("2"), MathNode.Id("a"))));
+
+        byte[] bytes = MtefConverter.ToBytes(ast, includeOleHeader: true);
+        Assert.True(bytes.Length > EqnOleFileHeader.ByteSize);
+        Assert.Equal(EqnOleFileHeader.ByteSize, BinaryPrimitives.ReadUInt16LittleEndian(bytes));
+
+        var parsedStream = MtefReader.Read(bytes);
+        Assert.NotNull(parsedStream.OleHeader);
+        Assert.Equal(5, parsedStream.Header.Version);
+        Assert.Equal("DSMT4", parsedStream.Header.ApplicationKey);
+
+        var roundTripped = MtefConverter.FromMtef(parsedStream);
+        Assert.Equal(ast, roundTripped);
+    }
+
+    [Fact]
+    public void MtefV3_BitPackedStream_ParsesFractionCorrectly()
+    {
+        // Construct a minimal MTEF v3 stream:
+        // Header (5 bytes): ver=3, platform=1, product=1, prodVer=3, prodSubVer=0
+        // LINE (opts=0, tag=1 -> 0x01)
+        //   TMPL (opts=0, tag=3 -> 0x03), selector=11 (fraction), variation=0, tmplOpts=0
+        //     LINE (0x01) -> CHAR (opts=0, tag=2 -> 0x02), tf=3 (var), mtcode='a' -> END(0)
+        //     LINE (0x01) -> CHAR (opts=0, tag=2 -> 0x02), tf=3 (var), mtcode='b' -> END(0)
+        //   END(0) (ends TMPL)
+        // END(0) (ends LINE)
+        // END(0) (ends stream)
+        byte[] v3 =
+        [
+            3, 1, 1, 3, 0,
+            0x01,
+                0x03, 11, 0, 0,
+                    0x01, 0x02, 3, (byte)'a', 0x00, 0x00,
+                    0x01, 0x02, 3, (byte)'b', 0x00, 0x00,
+                0x00,
+            0x00,
+            0x00
+        ];
+
+        var stream = MtefReader.Read(v3);
+        Assert.Null(stream.OleHeader);
+        Assert.Equal(3, stream.Header.Version);
+
+        var ast = MtefConverter.FromMtef(stream);
+        Assert.Equal(MathNode.Fraction(MathNode.Id("a"), MathNode.Id("b")), ast);
+    }
+
+    [Fact]
+    public void Mtef_ComplexNodes_RoundTripThroughOmml()
+    {
+        var ast = MathNode.Row(
+            new MathLargeOpNode(
+                LargeOpKind.Sum,
+                "\u2211",
+                LowerLimit: MathNode.Row(MathNode.Id("i"), MathNode.Op("="), MathNode.Num("1")),
+                UpperLimit: MathNode.Id("n"),
+                Body: MathNode.SubSup(MathNode.Id("x"), MathNode.Id("i"), MathNode.Num("2")),
+                LimitsAboveBelow: true),
+            MathNode.Op("+"),
+            MathNode.Fence(
+                new MathMatrixNode(
+                    [
+                        [MathNode.Num("1"), MathNode.Num("0")],
+                        [MathNode.Num("0"), MathNode.Num("1")]
+                    ]),
+                "[", "]"));
+
+        byte[] mtefBytes = MtefConverter.ToBytes(ast);
+        var fromMtef = MtefConverter.FromBytes(mtefBytes);
+        string omml = OmmlConverter.ToOmml(fromMtef);
+        var fromOmml = OmmlConverter.FromOmml(omml);
+
+        Assert.Equal(ast, fromOmml);
+    }
+
+    [Fact]
+    public void OleCompoundFile_ExtractsEquationNativeStream()
+    {
+        var ast = MathNode.Fraction(MathNode.Id("a"), MathNode.Id("b"));
+        byte[] eqNative = MtefConverter.ToBytes(ast, includeOleHeader: true);
+
+        byte[] oleFile = BuildMinimalOle2File("Equation Native", eqNative);
+        Assert.True(OleCompoundFileReader.IsOleCompoundFile(oleFile));
+
+        var extracted = MtefConverter.FromBytes(oleFile);
+        Assert.Equal(ast, extracted);
+    }
+
+    internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)
+    {
+        // 512-byte sectors:
+        // Header (512 bytes)
+        // Sector 0: FAT
+        // Sector 1: Directory (Root Entry + stream entry)
+        // Sector 2..N: Stream data (padded to 512-byte sectors, >= 4096 cutoff bypassed by using 512-byte sectors and setting cutoff=0)
+        int dataSectors = Math.Max(1, (payload.Length + 511) / 512);
+        int totalSectors = 2 + dataSectors;
+        byte[] img = new byte[(1 + totalSectors) * 512];
+
+        // Header magic
+        byte[] magic = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+        magic.CopyTo(img, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(24), 0x003E); // minor ver
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(26), 0x0003); // major ver 3
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(28), 0xFFFE); // little endian
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(30), 9);      // sector shift = 512
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(32), 6);      // mini sector shift = 64
+        BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(44), 1);      // 1 FAT sector
+        BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(48), 1);      // first dir sector = 1
+        BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(56), 0);      // mini cutoff = 0 (always regular FAT)
+        BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(60), 0xFFFFFFFE); // no minifat
+        BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(68), 0xFFFFFFFE); // no difat
+        for (int i = 0; i < 109; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(img.AsSpan(76 + i * 4), i == 0 ? 0u : 0xFFFFFFFF);
+
+        // Sector 0: FAT
+        var fat = img.AsSpan(512, 512);
+        fat.Fill(0xFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(fat[0..4], 0xFFFFFFFD); // FATSECT
+        BinaryPrimitives.WriteUInt32LittleEndian(fat[4..8], 0xFFFFFFFE); // Dir end
+        for (int s = 0; s < dataSectors; s++)
+        {
+            uint next = s + 1 < dataSectors ? (uint)(2 + s + 1) : 0xFFFFFFFE;
+            BinaryPrimitives.WriteUInt32LittleEndian(fat[((2 + s) * 4)..], next);
+        }
+
+        // Sector 1: Directory
+        var dir = img.AsSpan(512 * 2, 512);
+        WriteDirEntry(dir[0..128], "Root Entry", 5, 0xFFFFFFFE, 0);
+        WriteDirEntry(dir[128..256], streamName, 2, 2, (uint)payload.Length);
+
+        // Sector 2..: Payload
+        payload.CopyTo(img, 512 * 3);
+        return img;
+    }
+
+    private static void WriteDirEntry(Span<byte> entry, string name, byte type, uint startSect, uint size)
+    {
+        byte[] nameBytes = Encoding.Unicode.GetBytes(name + "\0");
+        nameBytes.CopyTo(entry);
+        BinaryPrimitives.WriteUInt16LittleEndian(entry[64..66], (ushort)nameBytes.Length);
+        entry[66] = type;
+        BinaryPrimitives.WriteUInt32LittleEndian(entry[116..120], startSect);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry[120..124], size);
+    }
+}

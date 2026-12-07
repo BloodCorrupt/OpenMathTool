@@ -1,0 +1,34 @@
+using OpenMathTool.Core.Converters;
+
+namespace OpenMathTool.WordAddin;
+
+/// <summary>
+/// Implements <see cref="IEquationConverter"/> using OpenMathTool.Core's
+/// MTEF, OMML, and SVG-MathType converters.
+/// </summary>
+public sealed class CoreEquationConverter : IEquationConverter
+{
+    public string ConvertMtefBytesToOmml(byte[] mtefBytes)
+    {
+        var ast = MtefConverter.FromBytes(mtefBytes);
+        return OmmlConverter.ToOmml(ast);
+    }
+
+    public string ConvertSvgToOmml(string svgContent)
+    {
+        var ast = SvgMathConverter.FromSvg(svgContent);
+        return OmmlConverter.ToOmml(ast);
+    }
+
+    public string ConvertOmmlToSvg(string ommlXml)
+    {
+        var ast = OmmlConverter.FromOmml(ommlXml);
+        return SvgMathConverter.ToSvg(ast, embedMetadata: true);
+    }
+
+    public byte[] ConvertOmmlToMtefBytes(string ommlXml)
+    {
+        var ast = OmmlConverter.FromOmml(ommlXml);
+        return MtefConverter.ToBytes(ast, includeOleHeader: true);
+    }
+}

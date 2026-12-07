@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>OpenMathTool-Setup</AssemblyName>
+    <RootNamespace>OpenMathTool.Installer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>OpenMathTool</Product>
+    <Company>OpenMathTool</Company>
+    <Description>Native Windows Installer and Uninstaller for OpenMathTool</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
+    <InternalsVisibleTo Include="OpenMathTool.Installer.Tests" />
+  </ItemGroup>
+
+</Project>

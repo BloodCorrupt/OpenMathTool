@@ -1,0 +1,277 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OpenMathTool.App.ViewModels"
+        xmlns:m="using:OpenMathTool.App.Models"
+        xmlns:ctrl="using:OpenMathTool.App.Controls"
+        x:Class="OpenMathTool.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="OpenMathTool — Equation Editor"
+        Width="1120"
+        Height="740"
+        MinWidth="860"
+        MinHeight="560"
+        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+        WindowStartupLocation="CenterScreen">
+
+  <DockPanel Background="{DynamicResource SystemRegionBrush}">
+    <!-- Top Command Bar -->
+    <Border DockPanel.Dock="Top"
+            Padding="10,6"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+          <TextBlock Text="OpenMathTool" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button Classes="toolbar-btn" Content="Open..." Click="OnOpenFileClick" />
+          <Button Classes="toolbar-btn" Content="Save..." Click="OnSaveFileClick" />
+          <Button Classes="toolbar-btn" Content="Clear" Command="{Binding ClearCommand}" />
+          <Separator Width="1" Margin="4,2" />
+          <Button Classes="toolbar-btn" Content="Undo" Command="{Binding UndoCommand}" />
+          <Button Classes="toolbar-btn" Content="Redo" Command="{Binding RedoCommand}" />
+        </StackPanel>
+
+        <!-- Copy As Strip -->
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+          <TextBlock Text="Copy:" VerticalAlignment="Center" FontSize="12" Opacity="0.7" Margin="0,0,4,0" />
+          <Button Classes="toolbar-btn" Content="OMML" Tag="omml" Click="OnCopyFormatClick" ToolTip.Tip="Copy Word OMML XML" />
+          <Button Classes="toolbar-btn" Content="MathML" Tag="mathml" Click="OnCopyFormatClick" ToolTip.Tip="Copy MathML XML" />
+          <Button Classes="toolbar-btn" Content="LaTeX" Tag="latex" Click="OnCopyFormatClick" ToolTip.Tip="Copy LaTeX" />
+          <Button Classes="toolbar-btn" Content="SVG" Tag="svg" Click="OnCopyFormatClick" ToolTip.Tip="Copy SVG with embedded MathML/MTEF" />
+          <Button Classes="toolbar-btn" Content="MTEF" Tag="mtef" Click="OnCopyFormatClick" ToolTip.Tip="Copy Base64 MTEF" />
+        </StackPanel>
+
+        <!-- View & IPC Controls -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+          <Button Classes="toolbar-btn" Content="A-" Command="{Binding ZoomOutCommand}" ToolTip.Tip="Zoom Out" />
+          <Button Classes="toolbar-btn" Content="A+" Command="{Binding ZoomInCommand}" ToolTip.Tip="Zoom In" />
+          <Button Classes="toolbar-btn" Content="{Binding ThemeButtonLabel}" Command="{Binding ToggleThemeCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Optional Word IPC Edit Banner -->
+    <Border DockPanel.Dock="Top"
+            IsVisible="{Binding IsIpcEditMode}"
+            Background="#1E40AF"
+            Padding="12,6">
+      <DockPanel Background="{DynamicResource SystemRegionBrush}">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="✓ Save &amp; Return to Word" Click="OnSaveAndReturnWordClick" FontWeight="SemiBold" />
+          <Button Content="Cancel" Click="OnCancelWordClick" />
+        </StackPanel>
+        <TextBlock Text="{Binding IpcBannerText}" Foreground="White" VerticalAlignment="Center" FontWeight="SemiBold" />
+      </DockPanel>
+    </Border>
+
+    <!-- MathType-style Categorized Ribbon -->
+    <Border DockPanel.Dock="Top"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Padding="8,4">
+      <TabControl SelectedIndex="{Binding SelectedRibbonTabIndex}">
+        <!-- Common Tab -->
+        <TabItem Header="Common">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,4,0,8">
+            <ItemsControl ItemsSource="{Binding CommonItems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:PaletteItem">
+                  <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding Glyph}" FontSize="16" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.75" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </TabItem>
+
+        <!-- Symbols Tab -->
+        <TabItem Header="Symbols">
+          <StackPanel Spacing="6" Margin="0,4">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Classes="subtab-btn" Content="Greek" Tag="0" Click="OnSymbolSubTabClick" />
+              <Button Classes="subtab-btn" Content="Operators" Tag="1" Click="OnSymbolSubTabClick" />
+              <Button Classes="subtab-btn" Content="Relations" Tag="2" Click="OnSymbolSubTabClick" />
+              <Button Classes="subtab-btn" Content="Arrows" Tag="3" Click="OnSymbolSubTabClick" />
+              <Button Classes="subtab-btn" Content="Sets" Tag="4" Click="OnSymbolSubTabClick" />
+              <Button Classes="subtab-btn" Content="Logic" Tag="5" Click="OnSymbolSubTabClick" />
+            </StackPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,2,0,6">
+              <ItemsControl ItemsSource="{Binding ActiveSymbolItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:PaletteItem">
+                    <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Glyph}" FontSize="17" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.7" HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </TabItem>
+
+        <!-- Structures Tab -->
+        <TabItem Header="Structures">
+          <StackPanel Spacing="6" Margin="0,4">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Classes="subtab-btn" Content="Fractions" Tag="0" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Radicals" Tag="1" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Scripts" Tag="2" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Integrals" Tag="3" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Sums/Products" Tag="4" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Brackets/Fences" Tag="5" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Matrices" Tag="6" Click="OnStructureSubTabClick" />
+              <Button Classes="subtab-btn" Content="Accents" Tag="7" Click="OnStructureSubTabClick" />
+            </StackPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,2,0,6">
+              <ItemsControl ItemsSource="{Binding ActiveStructureItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="m:PaletteItem">
+                    <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Glyph}" FontSize="16" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.7" HorizontalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </TabItem>
+
+        <!-- Styles/Size Tab -->
+        <TabItem Header="Styles / Size">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,4,0,8">
+            <ItemsControl ItemsSource="{Binding StyleItems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="m:PaletteItem">
+                  <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
+                    <StackPanel Spacing="1">
+                      <TextBlock Text="{Binding Glyph}" FontSize="14" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.75" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </Border>
+
+    <!-- Quick-Access MathType Palette Bar -->
+    <Border DockPanel.Dock="Top"
+            BorderThickness="0,0,0,1"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Padding="8,4">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding QuickAccessItems}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" Spacing="3" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="m:PaletteItem">
+              <Button Classes="palette-btn"
+                      MinWidth="34"
+                      MinHeight="30"
+                      Padding="6,2"
+                      Command="{Binding Command}"
+                      CommandParameter="{Binding ActionId}"
+                      ToolTip.Tip="{Binding Tooltip}">
+                <TextBlock Text="{Binding Glyph}" FontSize="15" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Bottom Status Bar -->
+    <Border DockPanel.Dock="Bottom"
+            BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+            Padding="10,4">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" FontSize="12" Opacity="0.8" />
+        <TextBlock Grid.Column="1" FontSize="12" Opacity="0.7"
+                   Text="{Binding CanvasFontSize, StringFormat='Zoom: {0:0}pt  |  Click canvas &amp; type, or Tab between slots'}" />
+      </Grid>
+    </Border>
+
+    <!-- Split Workspace: Interactive Math Canvas + Live Code Pane -->
+    <Grid RowDefinitions="*,6,185" Margin="10">
+      <!-- Visual Math Canvas -->
+      <Border Grid.Row="0"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+              CornerRadius="6"
+              Padding="8">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+          <ctrl:MathCanvasControl x:Name="MathCanvas"
+                                  RootNode="{Binding RootNode}"
+                                  ActiveRow="{Binding ActiveRow, Mode=TwoWay}"
+                                  CursorIndex="{Binding CursorIndex, Mode=TwoWay}"
+                                  BaseFontSize="{Binding CanvasFontSize}"
+                                  Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+        </ScrollViewer>
+      </Border>
+
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Height="6" Background="Transparent" />
+
+      <!-- Synchronized Live Code Pane -->
+      <Border Grid.Row="2"
+              BorderThickness="1"
+              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
+              CornerRadius="6"
+              Padding="8,4">
+        <DockPanel Background="{DynamicResource SystemRegionBrush}">
+          <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,4">
+            <TabControl DockPanel.Dock="Left" SelectedIndex="{Binding SelectedCodeTabIndex}">
+              <TabItem Header="LaTeX" />
+              <TabItem Header="MathML" />
+              <TabItem Header="OMML" />
+            </TabControl>
+            <Button DockPanel.Dock="Right"
+                    Classes="toolbar-btn"
+                    Content="Apply Code → Canvas"
+                    Command="{Binding ApplyCodeCommand}"
+                    VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBox Text="{Binding CodeEditorText, Mode=TwoWay}"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   FontFamily="Cascadia Code, Consolas, Courier New"
+                   FontSize="13" />
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

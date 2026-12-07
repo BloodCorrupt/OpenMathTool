@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnRibbonLoad">
+  <ribbon>
+    <tabs>
+      <tab id="OpenMathToolTab" label="OpenMathTool">
+        <group id="EquationsGroup" label="Equations">
+          <button id="InsertEquationBtn"
+                  label="Insert Equation"
+                  size="large"
+                  imageMso="EquationInsertNew"
+                  screentip="Insert New Equation"
+                  supertip="Launch OpenMathTool to create and insert an equation at the cursor."
+                  onAction="OnInsertEquation" />
+          <button id="EditSelectedBtn"
+                  label="Edit Selected"
+                  size="large"
+                  imageMso="EquationEdit"
+                  screentip="Edit Selected Equation"
+                  supertip="Auto-detect and edit the selected Word OMML, MathType OLE, or SVG-MathType equation."
+                  onAction="OnEditSelected" />
+        </group>
+        <group id="ConvertGroup" label="Convert">
+          <button id="ScanConvertBtn"
+                  label="Scan &amp; Convert"
+                  size="large"
+                  imageMso="ConvertTextToTable"
+                  screentip="Scan &amp; Convert Equations"
+                  supertip="Scan the whole document or selected section and convert between MathType (OLE/SVG) and Word OMML."
+                  onAction="OnScanAndConvert" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableComHosting>true</EnableComHosting>
+    <EnableRegFreeCom>false</EnableRegFreeCom>
+    <AssemblyName>OpenMathTool.WordAddin</AssemblyName>
+    <RootNamespace>OpenMathTool.WordAddin</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>Word 2007-365 COM Add-in for OpenMathTool</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Ribbon.xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenMathTool.Core\OpenMathTool.Core.csproj" />
+  </ItemGroup>
+
+</Project>

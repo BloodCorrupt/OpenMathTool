@@ -1,0 +1,900 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using OpenMathTool.App.Models;
+
+namespace OpenMathTool.App.Controls;
+
+public sealed class MathCanvasControl : Control
+{
+    public static readonly StyledProperty<RowNode?> RootNodeProperty =
+        AvaloniaProperty.Register<MathCanvasControl, RowNode?>(nameof(RootNode));
+
+    public static readonly StyledProperty<RowNode?> ActiveRowProperty =
+        AvaloniaProperty.Register<MathCanvasControl, RowNode?>(nameof(ActiveRow));
+
+    public static readonly StyledProperty<int> CursorIndexProperty =
+        AvaloniaProperty.Register<MathCanvasControl, int>(nameof(CursorIndex));
+
+    public static readonly StyledProperty<double> BaseFontSizeProperty =
+        AvaloniaProperty.Register<MathCanvasControl, double>(nameof(BaseFontSize), 28.0);
+
+    public static readonly StyledProperty<IBrush?> ForegroundProperty =
+        AvaloniaProperty.Register<MathCanvasControl, IBrush?>(nameof(Foreground), Brushes.Black);
+
+    public static readonly StyledProperty<bool> ShowPlaceholdersProperty =
+        AvaloniaProperty.Register<MathCanvasControl, bool>(nameof(ShowPlaceholders), true);
+
+    public event EventHandler? EquationEdited;
+    public event EventHandler<(RowNode Row, int Index)>? CursorMoved;
+    public event EventHandler<string>? SpecialKeyAction;
+
+    private sealed record LayoutBox(
+        EditorMathNode Node,
+        Rect Bounds,
+        double BaselineY,
+        List<LayoutBox> Children,
+        List<(int Index, double X)>? CaretPositions = null);
+
+    private LayoutBox? _lastLayout;
+    private bool _caretVisible = true;
+    private readonly DispatcherTimer _caretTimer;
+    private static readonly Typeface MathTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman");
+    private static readonly Typeface MathItalicTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Italic);
+    private static readonly Typeface MathBoldTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Normal, FontWeight.Bold);
+
+    static MathCanvasControl()
+    {
+        AffectsRender<MathCanvasControl>(
+            RootNodeProperty, ActiveRowProperty, CursorIndexProperty,
+            BaseFontSizeProperty, ForegroundProperty, ShowPlaceholdersProperty);
+        AffectsMeasure<MathCanvasControl>(RootNodeProperty, BaseFontSizeProperty);
+    }
+
+    public MathCanvasControl()
+    {
+        Focusable = true;
+        Cursor = new Cursor(StandardCursorType.Ibeam);
+
+        _caretTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(530) };
+        _caretTimer.Tick += (_, _) =>
+        {
+            if (IsFocused)
+            {
+                _caretVisible = !_caretVisible;
+                InvalidateVisual();
+            }
+        };
+    }
+
+    public RowNode? RootNode
+    {
+        get => GetValue(RootNodeProperty);
+        set => SetValue(RootNodeProperty, value);
+    }
+
+    public RowNode? ActiveRow
+    {
+        get => GetValue(ActiveRowProperty);
+        set => SetValue(ActiveRowProperty, value);
+    }
+
+    public int CursorIndex
+    {
+        get => GetValue(CursorIndexProperty);
+        set => SetValue(CursorIndexProperty, value);
+    }
+
+    public double BaseFontSize
+    {
+        get => GetValue(BaseFontSizeProperty);
+        set => SetValue(BaseFontSizeProperty, value);
+    }
+
+    public IBrush? Foreground
+    {
+        get => GetValue(ForegroundProperty);
+        set => SetValue(ForegroundProperty, value);
+    }
+
+    public bool ShowPlaceholders
+    {
+        get => GetValue(ShowPlaceholdersProperty);
+        set => SetValue(ShowPlaceholdersProperty, value);
+    }
+
+    protected override void OnGotFocus(GotFocusEventArgs e)
+    {
+        base.OnGotFocus(e);
+        _caretVisible = true;
+        _caretTimer.Start();
+        InvalidateVisual();
+    }
+
+    protected override void OnLostFocus(RoutedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        _caretTimer.Stop();
+        _caretVisible = true;
+        InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (RootNode is null)
+            return new Size(200, 80);
+
+        var measured = MeasureNode(RootNode, BaseFontSize);
+        return new Size(Math.Max(240, measured.Width + 48), Math.Max(100, measured.Height + 48));
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+
+        if (RootNode is null)
+            return;
+
+        var fg = Foreground ?? Brushes.Black;
+        var measured = MeasureNode(RootNode, BaseFontSize);
+        double startX = Math.Max(24, (Bounds.Width - measured.Width) / 2.0);
+        double startY = Math.Max(24, (Bounds.Height - measured.Height) / 2.0);
+
+        _lastLayout = ArrangeNode(RootNode, startX, startY, BaseFontSize);
+        DrawLayout(context, _lastLayout, fg);
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+
+        if (_lastLayout is null)
+            return;
+
+        var pt = e.GetPosition(this);
+        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex))
+        {
+            ActiveRow = hitRow;
+            CursorIndex = hitIndex;
+            _caretVisible = true;
+            CursorMoved?.Invoke(this, (hitRow, hitIndex));
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnTextInput(TextInputEventArgs e)
+    {
+        base.OnTextInput(e);
+        if (string.IsNullOrEmpty(e.Text) || RootNode is null)
+            return;
+
+        var row = ActiveRow ?? RootNode;
+        int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+
+        foreach (char ch in e.Text)
+        {
+            if (char.IsControl(ch))
+                continue;
+
+            if (ch == '^')
+            {
+                SpecialKeyAction?.Invoke(this, "sup");
+                return;
+            }
+            if (ch == '_')
+            {
+                SpecialKeyAction?.Invoke(this, "sub");
+                return;
+            }
+            if (ch == '/')
+            {
+                SpecialKeyAction?.Invoke(this, "frac");
+                return;
+            }
+
+            var kind = char.IsDigit(ch) ? TokenKind.Number
+                : char.IsLetter(ch) ? TokenKind.Identifier
+                : TokenKind.Operator;
+
+            row.InsertAt(idx, new TokenNode(ch.ToString(), kind));
+            idx++;
+        }
+
+        CursorIndex = idx;
+        _caretVisible = true;
+        EquationEdited?.Invoke(this, EventArgs.Empty);
+        InvalidateMeasure();
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (RootNode is null)
+            return;
+
+        var row = ActiveRow ?? RootNode;
+        int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            if (e.Key == Key.Z)
+            {
+                SpecialKeyAction?.Invoke(this, "undo");
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Y)
+            {
+                SpecialKeyAction?.Invoke(this, "redo");
+                e.Handled = true;
+                return;
+            }
+        }
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                if (idx > 0)
+                {
+                    var prev = row.Children[idx - 1];
+                    var childRows = prev.GetChildRows().ToList();
+                    if (childRows.Count > 0)
+                    {
+                        var lastChild = childRows[^1];
+                        ActiveRow = lastChild;
+                        CursorIndex = lastChild.Children.Count;
+                    }
+                    else
+                    {
+                        CursorIndex = idx - 1;
+                    }
+                }
+                else
+                {
+                    MoveOutLeft(row);
+                }
+                _caretVisible = true;
+                CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+
+            case Key.Right:
+                if (idx < row.Children.Count)
+                {
+                    var next = row.Children[idx];
+                    var childRows = next.GetChildRows().ToList();
+                    if (childRows.Count > 0)
+                    {
+                        ActiveRow = childRows[0];
+                        CursorIndex = 0;
+                    }
+                    else
+                    {
+                        CursorIndex = idx + 1;
+                    }
+                }
+                else
+                {
+                    MoveOutRight(row);
+                }
+                _caretVisible = true;
+                CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+
+            case Key.Tab:
+                MoveToNextSlot(row, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                _caretVisible = true;
+                CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+
+            case Key.Back:
+                if (idx > 0)
+                {
+                    row.Children.RemoveAt(idx - 1);
+                    CursorIndex = idx - 1;
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                else if (row.Parent is not null && row.Children.Count == 0)
+                {
+                    MoveOutLeft(row);
+                    InvalidateVisual();
+                }
+                e.Handled = true;
+                break;
+
+            case Key.Delete:
+                if (idx < row.Children.Count)
+                {
+                    row.Children.RemoveAt(idx);
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                e.Handled = true;
+                break;
+
+            case Key.Home:
+                CursorIndex = 0;
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+
+            case Key.End:
+                CursorIndex = row.Children.Count;
+                InvalidateVisual();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void MoveOutLeft(RowNode row)
+    {
+        if (row.Parent is null) return;
+        var parentNode = row.Parent;
+        var siblings = parentNode.GetChildRows().ToList();
+        int myIdx = siblings.IndexOf(row);
+        if (myIdx > 0)
+        {
+            var prevRow = siblings[myIdx - 1];
+            ActiveRow = prevRow;
+            CursorIndex = prevRow.Children.Count;
+            return;
+        }
+        if (parentNode.Parent is RowNode grandParent)
+        {
+            int nodeIdx = grandParent.Children.IndexOf(parentNode);
+            ActiveRow = grandParent;
+            CursorIndex = Math.Max(0, nodeIdx);
+        }
+    }
+
+    private void MoveOutRight(RowNode row)
+    {
+        if (row.Parent is null) return;
+        var parentNode = row.Parent;
+        var siblings = parentNode.GetChildRows().ToList();
+        int myIdx = siblings.IndexOf(row);
+        if (myIdx >= 0 && myIdx + 1 < siblings.Count)
+        {
+            ActiveRow = siblings[myIdx + 1];
+            CursorIndex = 0;
+            return;
+        }
+        if (parentNode.Parent is RowNode grandParent)
+        {
+            int nodeIdx = grandParent.Children.IndexOf(parentNode);
+            ActiveRow = grandParent;
+            CursorIndex = Math.Min(grandParent.Children.Count, nodeIdx + 1);
+        }
+    }
+
+    private void MoveToNextSlot(RowNode currentRow, bool reverse)
+    {
+        if (RootNode is null) return;
+        var allRows = new List<RowNode> { RootNode };
+        CollectRows(RootNode, allRows);
+        int idx = allRows.IndexOf(currentRow);
+        if (idx < 0) return;
+        int nextIdx = reverse
+            ? (idx - 1 + allRows.Count) % allRows.Count
+            : (idx + 1) % allRows.Count;
+        ActiveRow = allRows[nextIdx];
+        CursorIndex = ActiveRow.Children.Count;
+    }
+
+    private static void CollectRows(RowNode row, List<RowNode> list)
+    {
+        foreach (var child in row.Children)
+        {
+            foreach (var r in child.GetChildRows())
+            {
+                list.Add(r);
+                CollectRows(r, list);
+            }
+        }
+    }
+
+    private sealed record MeasuredSize(double Width, double Height, double Baseline);
+
+    private MeasuredSize MeasureNode(EditorMathNode node, double fontSize)
+    {
+        switch (node)
+        {
+            case RowNode row:
+            {
+                if (row.Children.Count == 0)
+                {
+                    double w = fontSize * 0.65;
+                    double h = fontSize * 1.25;
+                    return new MeasuredSize(w, h, h * 0.78);
+                }
+
+                double totalW = 0;
+                double maxAscent = 0;
+                double maxDescent = 0;
+                for (int i = 0; i < row.Children.Count; i++)
+                {
+                    var m = MeasureNode(row.Children[i], fontSize);
+                    totalW += m.Width + (i > 0 ? fontSize * 0.08 : 0);
+                    maxAscent = Math.Max(maxAscent, m.Baseline);
+                    maxDescent = Math.Max(maxDescent, m.Height - m.Baseline);
+                }
+                return new MeasuredSize(totalW, maxAscent + maxDescent, maxAscent);
+            }
+
+            case TokenNode tok:
+            {
+                var ft = CreateFormattedText(string.IsNullOrEmpty(tok.Text) ? " " : tok.Text, fontSize, tok.Kind, Brushes.Black);
+                double pad = tok.Kind == TokenKind.Operator ? fontSize * 0.16 : 1;
+                return new MeasuredSize(ft.Width + pad * 2, ft.Height, ft.Baseline);
+            }
+
+            case FractionNode frac:
+            {
+                double subSize = fontSize * 0.78;
+                var num = MeasureNode(frac.Numerator, subSize);
+                var den = MeasureNode(frac.Denominator, subSize);
+                double w = Math.Max(num.Width, den.Width) + fontSize * 0.35;
+                double gap = fontSize * 0.18;
+                double h = num.Height + gap + den.Height;
+                double baseline = num.Height + gap * 0.5 + fontSize * 0.28;
+                return new MeasuredSize(w, h, baseline);
+            }
+
+            case RadicalNode rad:
+            {
+                var body = MeasureNode(rad.Radicand, fontSize);
+                double surdW = fontSize * 0.65;
+                double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
+                double w = Math.Max(surdW, idxW + fontSize * 0.2) + body.Width + fontSize * 0.18;
+                double topPad = fontSize * 0.22;
+                return new MeasuredSize(w, body.Height + topPad, body.Baseline + topPad);
+            }
+
+            case ScriptNode scr:
+            {
+                var baseM = MeasureNode(scr.Base, fontSize);
+                double subSize = fontSize * 0.65;
+                var supM = scr.Superscript is not null ? MeasureNode(scr.Superscript, subSize) : new MeasuredSize(0, 0, 0);
+                var subM = scr.Subscript is not null ? MeasureNode(scr.Subscript, subSize) : new MeasuredSize(0, 0, 0);
+                double rightW = Math.Max(supM.Width, subM.Width);
+                double supLift = scr.Superscript is not null ? supM.Height * 0.55 : 0;
+                double subDrop = scr.Subscript is not null ? subM.Height * 0.45 : 0;
+                return new MeasuredSize(baseM.Width + rightW + 2, baseM.Height + supLift + subDrop, baseM.Baseline + supLift);
+            }
+
+            case LargeOpNode op:
+            {
+                double opFont = fontSize * 1.55;
+                var opFt = CreateFormattedText(op.OperatorSymbol, opFont, TokenKind.Operator, Brushes.Black);
+                double limSize = fontSize * 0.62;
+                var upM = op.UpperLimit is not null ? MeasureNode(op.UpperLimit, limSize) : new MeasuredSize(0, 0, 0);
+                var loM = op.LowerLimit is not null ? MeasureNode(op.LowerLimit, limSize) : new MeasuredSize(0, 0, 0);
+                var bodyM = MeasureNode(op.Body, fontSize);
+
+                double opColW = Math.Max(opFt.Width, Math.Max(upM.Width, loM.Width));
+                double opColH = opFt.Height + (op.UpperLimit is not null ? upM.Height : 0) + (op.LowerLimit is not null ? loM.Height : 0);
+                double opBaseline = (op.UpperLimit is not null ? upM.Height : 0) + opFt.Baseline;
+
+                double maxAsc = Math.Max(opBaseline, bodyM.Baseline);
+                double maxDesc = Math.Max(opColH - opBaseline, bodyM.Height - bodyM.Baseline);
+                return new MeasuredSize(opColW + fontSize * 0.2 + bodyM.Width, maxAsc + maxDesc, maxAsc);
+            }
+
+            case FenceNode fn:
+            {
+                var inner = MeasureNode(fn.Content, fontSize);
+                double delimW = fontSize * 0.45;
+                return new MeasuredSize(delimW * 2 + inner.Width + 6, inner.Height + 4, inner.Baseline + 2);
+            }
+
+            case MatrixNode mat:
+            {
+                double cellSize = fontSize * 0.85;
+                double[] colW = new double[mat.Columns];
+                double[] rowH = new double[mat.Rows];
+                for (int r = 0; r < mat.Rows; r++)
+                {
+                    for (int c = 0; c < mat.Columns; c++)
+                    {
+                        var m = MeasureNode(mat.GetCell(r, c), cellSize);
+                        colW[c] = Math.Max(colW[c], m.Width);
+                        rowH[r] = Math.Max(rowH[r], m.Height);
+                    }
+                }
+                double colGap = fontSize * 0.45;
+                double rowGap = fontSize * 0.28;
+                double innerW = colW.Sum() + Math.Max(0, mat.Columns - 1) * colGap;
+                double innerH = rowH.Sum() + Math.Max(0, mat.Rows - 1) * rowGap;
+                double delimW = fontSize * 0.48;
+                return new MeasuredSize(delimW * 2 + innerW + 12, innerH + 8, innerH * 0.5 + fontSize * 0.3);
+            }
+
+            case AccentNode acc:
+            {
+                var baseM = MeasureNode(acc.Base, fontSize);
+                double accH = fontSize * 0.35;
+                return new MeasuredSize(Math.Max(baseM.Width, fontSize * 0.6), baseM.Height + accH,
+                    acc.IsUnder ? baseM.Baseline : baseM.Baseline + accH);
+            }
+
+            default:
+                return new MeasuredSize(fontSize, fontSize, fontSize * 0.8);
+        }
+    }
+
+    private LayoutBox ArrangeNode(EditorMathNode node, double x, double y, double fontSize)
+    {
+        var m = MeasureNode(node, fontSize);
+        var children = new List<LayoutBox>();
+
+        switch (node)
+        {
+            case RowNode row:
+            {
+                var caretPositions = new List<(int, double)>();
+                double cx = x;
+                caretPositions.Add((0, cx));
+
+                for (int i = 0; i < row.Children.Count; i++)
+                {
+                    var child = row.Children[i];
+                    var cm = MeasureNode(child, fontSize);
+                    double cy = y + (m.Baseline - cm.Baseline);
+                    var box = ArrangeNode(child, cx, cy, fontSize);
+                    children.Add(box);
+                    cx += cm.Width;
+                    caretPositions.Add((i + 1, cx));
+                    if (i + 1 < row.Children.Count)
+                        cx += fontSize * 0.08;
+                }
+                return new LayoutBox(row, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children, caretPositions);
+            }
+
+            case FractionNode frac:
+            {
+                double subSize = fontSize * 0.78;
+                var numM = MeasureNode(frac.Numerator, subSize);
+                var denM = MeasureNode(frac.Denominator, subSize);
+                double numX = x + (m.Width - numM.Width) / 2.0;
+                double denX = x + (m.Width - denM.Width) / 2.0;
+                double denY = y + numM.Height + fontSize * 0.18;
+                children.Add(ArrangeNode(frac.Numerator, numX, y, subSize));
+                children.Add(ArrangeNode(frac.Denominator, denX, denY, subSize));
+                return new LayoutBox(frac, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case RadicalNode rad:
+            {
+                double surdW = fontSize * 0.65;
+                double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
+                double prefixW = Math.Max(surdW, idxW + fontSize * 0.2);
+                if (rad.Index is not null)
+                    children.Add(ArrangeNode(rad.Index, x + 2, y + 2, fontSize * 0.55));
+                children.Add(ArrangeNode(rad.Radicand, x + prefixW + fontSize * 0.08, y + fontSize * 0.22, fontSize));
+                return new LayoutBox(rad, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case ScriptNode scr:
+            {
+                var baseM = MeasureNode(scr.Base, fontSize);
+                double subSize = fontSize * 0.65;
+                double baseY = y + (m.Baseline - baseM.Baseline);
+                children.Add(ArrangeNode(scr.Base, x, baseY, fontSize));
+                double rx = x + baseM.Width + 2;
+                if (scr.Superscript is not null)
+                    children.Add(ArrangeNode(scr.Superscript, rx, y, subSize));
+                if (scr.Subscript is not null)
+                {
+                    var subM = MeasureNode(scr.Subscript, subSize);
+                    children.Add(ArrangeNode(scr.Subscript, rx, y + m.Height - subM.Height, subSize));
+                }
+                return new LayoutBox(scr, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case LargeOpNode op:
+            {
+                double opFont = fontSize * 1.55;
+                var opFt = CreateFormattedText(op.OperatorSymbol, opFont, TokenKind.Operator, Brushes.Black);
+                double limSize = fontSize * 0.62;
+                var upM = op.UpperLimit is not null ? MeasureNode(op.UpperLimit, limSize) : new MeasuredSize(0, 0, 0);
+                var loM = op.LowerLimit is not null ? MeasureNode(op.LowerLimit, limSize) : new MeasuredSize(0, 0, 0);
+                var bodyM = MeasureNode(op.Body, fontSize);
+                double opColW = Math.Max(opFt.Width, Math.Max(upM.Width, loM.Width));
+
+                double opTop = y + (m.Baseline - ((op.UpperLimit is not null ? upM.Height : 0) + opFt.Baseline));
+                if (op.UpperLimit is not null)
+                    children.Add(ArrangeNode(op.UpperLimit, x + (opColW - upM.Width) / 2.0, opTop, limSize));
+                if (op.LowerLimit is not null)
+                    children.Add(ArrangeNode(op.LowerLimit, x + (opColW - loM.Width) / 2.0,
+                        opTop + (op.UpperLimit is not null ? upM.Height : 0) + opFt.Height, limSize));
+
+                children.Add(ArrangeNode(op.Body, x + opColW + fontSize * 0.2, y + (m.Baseline - bodyM.Baseline), fontSize));
+                return new LayoutBox(op, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case FenceNode fn:
+            {
+                double delimW = fontSize * 0.45;
+                children.Add(ArrangeNode(fn.Content, x + delimW + 3, y + 2, fontSize));
+                return new LayoutBox(fn, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case MatrixNode mat:
+            {
+                double cellSize = fontSize * 0.85;
+                double[] colW = new double[mat.Columns];
+                double[] rowH = new double[mat.Rows];
+                for (int r = 0; r < mat.Rows; r++)
+                {
+                    for (int c = 0; c < mat.Columns; c++)
+                    {
+                        var cm = MeasureNode(mat.GetCell(r, c), cellSize);
+                        colW[c] = Math.Max(colW[c], cm.Width);
+                        rowH[r] = Math.Max(rowH[r], cm.Height);
+                    }
+                }
+                double colGap = fontSize * 0.45;
+                double rowGap = fontSize * 0.28;
+                double delimW = fontSize * 0.48;
+                double cy = y + 4;
+                for (int r = 0; r < mat.Rows; r++)
+                {
+                    double cx = x + delimW + 6;
+                    for (int c = 0; c < mat.Columns; c++)
+                    {
+                        var cell = mat.GetCell(r, c);
+                        var cm = MeasureNode(cell, cellSize);
+                        children.Add(ArrangeNode(cell, cx + (colW[c] - cm.Width) / 2.0, cy + (rowH[r] - cm.Height) / 2.0, cellSize));
+                        cx += colW[c] + colGap;
+                    }
+                    cy += rowH[r] + rowGap;
+                }
+                return new LayoutBox(mat, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            case AccentNode acc:
+            {
+                double accH = fontSize * 0.35;
+                double baseY = acc.IsUnder ? y : y + accH;
+                children.Add(ArrangeNode(acc.Base, x, baseY, fontSize));
+                return new LayoutBox(acc, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+            }
+
+            default:
+                return new LayoutBox(node, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
+        }
+    }
+
+    private void DrawLayout(DrawingContext ctx, LayoutBox box, IBrush fg)
+    {
+        var pen = new Pen(fg, 1.5);
+        double fontSize = box.Bounds.Height;
+
+        switch (box.Node)
+        {
+            case RowNode row:
+            {
+                if (row.Children.Count == 0 && ShowPlaceholders)
+                {
+                    var dashPen = new Pen(Brushes.Gray, 1.0, new DashStyle([3, 2], 0));
+                    ctx.DrawRectangle(null, dashPen, box.Bounds.Deflate(2));
+                }
+                foreach (var child in box.Children)
+                    DrawLayout(ctx, child, fg);
+
+                if (ReferenceEquals(row, ActiveRow) && _caretVisible && box.CaretPositions is not null)
+                {
+                    int cIdx = Math.Clamp(CursorIndex, 0, box.CaretPositions.Count - 1);
+                    double caretX = row.Children.Count == 0
+                        ? box.Bounds.X + box.Bounds.Width / 2.0
+                        : box.CaretPositions[cIdx].X;
+                    var caretPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 120, 215)), 2.0);
+                    ctx.DrawLine(caretPen,
+                        new Point(caretX, box.Bounds.Y + 2),
+                        new Point(caretX, box.Bounds.Bottom - 2));
+                }
+                break;
+            }
+
+            case TokenNode tok:
+            {
+                double fs = BaseFontSize * EstimateScale(box);
+                var ft = CreateFormattedText(tok.Text, fs, tok.Kind, fg);
+                double drawX = box.Bounds.X + (box.Bounds.Width - ft.Width) / 2.0;
+                double drawY = box.Bounds.Y + (box.Bounds.Height - ft.Height) / 2.0;
+                ctx.DrawText(ft, new Point(drawX, drawY));
+                break;
+            }
+
+            case FractionNode frac:
+            {
+                DrawLayout(ctx, box.Children[0], fg);
+                DrawLayout(ctx, box.Children[1], fg);
+                double lineY = (box.Children[0].Bounds.Bottom + box.Children[1].Bounds.Top) / 2.0;
+                ctx.DrawLine(pen, new Point(box.Bounds.X + 2, lineY), new Point(box.Bounds.Right - 2, lineY));
+                break;
+            }
+
+            case RadicalNode rad:
+            {
+                var bodyBox = box.Children[^1];
+                if (rad.Index is not null && box.Children.Count > 1)
+                    DrawLayout(ctx, box.Children[0], fg);
+                DrawLayout(ctx, bodyBox, fg);
+
+                double rx = bodyBox.Bounds.X - 6;
+                double topY = bodyBox.Bounds.Top - 3;
+                double botY = bodyBox.Bounds.Bottom;
+                double midY = (topY + botY) * 0.55;
+                var geo = new StreamGeometry();
+                using (var g = geo.Open())
+                {
+                    g.BeginFigure(new Point(rx - 10, midY), false);
+                    g.LineTo(new Point(rx - 6, botY - 2));
+                    g.LineTo(new Point(rx, topY));
+                    g.LineTo(new Point(bodyBox.Bounds.Right + 3, topY));
+                }
+                ctx.DrawGeometry(null, pen, geo);
+                break;
+            }
+
+            case ScriptNode:
+                foreach (var child in box.Children)
+                    DrawLayout(ctx, child, fg);
+                break;
+
+            case LargeOpNode op:
+            {
+                double opFont = BaseFontSize * 1.55;
+                var opFt = CreateFormattedText(op.OperatorSymbol, opFont, TokenKind.Operator, fg);
+                var bodyBox = box.Children[^1];
+                double opX = box.Bounds.X + Math.Max(0, (bodyBox.Bounds.X - box.Bounds.X - opFt.Width - 6) / 2.0);
+                double opY = box.BaselineY - opFt.Baseline;
+                ctx.DrawText(opFt, new Point(opX, opY));
+                foreach (var child in box.Children)
+                    DrawLayout(ctx, child, fg);
+                break;
+            }
+
+            case FenceNode fn:
+            {
+                DrawLayout(ctx, box.Children[0], fg);
+                DrawStretchyDelimiter(ctx, fn.OpenDelimiter, box.Bounds.X + 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, fn.CloseDelimiter, box.Bounds.Right - 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                break;
+            }
+
+            case MatrixNode mat:
+            {
+                foreach (var child in box.Children)
+                    DrawLayout(ctx, child, fg);
+                DrawStretchyDelimiter(ctx, mat.OpenDelimiter, box.Bounds.X + 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, mat.CloseDelimiter, box.Bounds.Right - 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                break;
+            }
+
+            case AccentNode acc:
+            {
+                var baseBox = box.Children[0];
+                DrawLayout(ctx, baseBox, fg);
+                double yPos = acc.IsUnder ? baseBox.Bounds.Bottom + 3 : baseBox.Bounds.Top - 4;
+                if (acc.AccentChar == "¯")
+                {
+                    ctx.DrawLine(pen, new Point(baseBox.Bounds.X, yPos), new Point(baseBox.Bounds.Right, yPos));
+                }
+                else
+                {
+                    var ft = CreateFormattedText(acc.AccentChar, BaseFontSize * 0.7, TokenKind.Operator, fg);
+                    ctx.DrawText(ft, new Point(baseBox.Bounds.Center.X - ft.Width / 2.0, yPos - ft.Height * 0.6));
+                }
+                break;
+            }
+        }
+    }
+
+    private static void DrawStretchyDelimiter(DrawingContext ctx, string delim, double x, double top, double height, Pen pen, IBrush fg)
+    {
+        if (delim is "|" or "‖")
+        {
+            ctx.DrawLine(pen, new Point(x + 4, top + 2), new Point(x + 4, top + height - 2));
+            if (delim == "‖")
+                ctx.DrawLine(pen, new Point(x + 8, top + 2), new Point(x + 8, top + height - 2));
+            return;
+        }
+
+        if (delim is "[" or "]")
+        {
+            double dir = delim == "[" ? 5 : -5;
+            double vx = delim == "[" ? x + 2 : x + 7;
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(vx + dir, top + 2), false);
+                g.LineTo(new Point(vx, top + 2));
+                g.LineTo(new Point(vx, top + height - 2));
+                g.LineTo(new Point(vx + dir, top + height - 2));
+            }
+            ctx.DrawGeometry(null, pen, geo);
+            return;
+        }
+
+        var ft = CreateFormattedText(delim, Math.Max(18, height * 0.88), TokenKind.Operator, fg);
+        ctx.DrawText(ft, new Point(x, top + (height - ft.Height) / 2.0));
+    }
+
+    private double EstimateScale(LayoutBox box)
+    {
+        // Walk up parents to estimate script/fraction scaling
+        double scale = 1.0;
+        var curr = box.Node.Parent;
+        while (curr is not null)
+        {
+            if (curr is FractionNode) scale *= 0.78;
+            else if (curr is ScriptNode s && !ReferenceEquals(s.Base, box.Node)) scale *= 0.65;
+            else if (curr is MatrixNode) scale *= 0.85;
+            curr = curr.Parent;
+        }
+        return Math.Max(0.45, scale);
+    }
+
+    private static FormattedText CreateFormattedText(string text, double fontSize, TokenKind kind, IBrush brush)
+    {
+        var typeface = kind switch
+        {
+            TokenKind.Identifier => MathItalicTypeface,
+            TokenKind.Function => MathBoldTypeface,
+            _ => MathTypeface
+        };
+        return new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
+    }
+
+    private static bool HitTestRow(LayoutBox box, Point pt, out RowNode row, out int index)
+    {
+        // Search deepest child first
+        foreach (var child in box.Children)
+        {
+            if (child.Bounds.Contains(pt) && HitTestRow(child, pt, out row, out index))
+                return true;
+        }
+
+        if (box.Node is RowNode r && box.Bounds.Inflate(8).Contains(pt))
+        {
+            row = r;
+            index = r.Children.Count;
+            if (box.CaretPositions is not null && box.CaretPositions.Count > 0)
+            {
+                double bestDist = double.MaxValue;
+                foreach (var (idx, cx) in box.CaretPositions)
+                {
+                    double d = Math.Abs(pt.X - cx);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        index = idx;
+                    }
+                }
+            }
+            return true;
+        }
+
+        row = null!;
+        index = 0;
+        return false;
+    }
+}

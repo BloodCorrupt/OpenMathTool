@@ -1,0 +1,228 @@
+using System.Text;
+using Xunit;
+
+namespace OpenMathTool.WordAddin.Tests;
+
+public sealed class WordComBridgeTests
+{
+    private const string SampleOmml =
+        "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">" +
+        "<m:r><m:t>a+b</m:t></m:r></m:oMath>";
+
+    private const string SampleSvg =
+        """<svg xmlns="http://www.w3.org/2000/svg" data-mtef="AQID"><text>a+b</text></svg>""";
+
+    [Fact]
+    public void Scan_WholeDocumentVsSelectedSection_ReturnsScopedCounts()
+    {
+        byte[] mtefPayload = [0x1C, 0x00, 0x05, 0x01];
+        string wholeDocXml = BuildFlatOpc(includeOmml: true, includeOle: true, mtefPayload: mtefPayload, includeSvg: true);
+        string selectedSectionXml = BuildFlatOpc(includeOmml: false, includeOle: true, mtefPayload: mtefPayload, includeSvg: false);
+
+        var app = new FakeWordApp(wholeDocXml, selectedSectionXml);
+        var bridge = new WordComBridge(app, new StubConverter());
+
+        Assert.True(bridge.HasActiveDocument);
+
+        var wholeSummary = bridge.Scan(ScanScope.WholeDocument);
+        Assert.Equal(1, wholeSummary.WordOmmlCount);
+        Assert.Equal(1, wholeSummary.MathTypeOleCount);
+        Assert.Equal(1, wholeSummary.SvgMathTypeCount);
+        Assert.Equal(3, wholeSummary.Total);
+
+        var selSummary = bridge.Scan(ScanScope.SelectedSection);
+        Assert.Equal(0, selSummary.WordOmmlCount);
+        Assert.Equal(1, selSummary.MathTypeOleCount);
+        Assert.Equal(0, selSummary.SvgMathTypeCount);
+        Assert.Equal(1, selSummary.Total);
+    }
+
+    [Fact]
+    public void ConvertEquations_MathTypeToOmml_ConvertsOleAndSvgInPlace()
+    {
+        byte[] mtefPayload = [0x1C, 0x00, 0x05, 0x01];
+        string oleFlatOpc = BuildFlatOpc(includeOmml: false, includeOle: true, mtefPayload: mtefPayload, includeSvg: false);
+        string svgFlatOpc = BuildFlatOpc(includeOmml: false, includeOle: false, mtefPayload: [], includeSvg: true);
+
+        var app = new FakeWordApp(oleFlatOpc, oleFlatOpc);
+        app.ActiveDocument.Content.InlineShapes.Add(new FakeInlineShape(1, "Equation.DSMT4", oleFlatOpc));
+        app.ActiveDocument.Content.InlineShapes.Add(new FakeInlineShape(3, null, svgFlatOpc));
+
+        var converter = new StubConverter();
+        var bridge = new WordComBridge(app, converter);
+
+        int converted = bridge.ConvertEquations(
+            ScanScope.WholeDocument,
+            ConversionDirection.MathTypeToOmml,
+            includeOle: true,
+            includeSvg: true,
+            includeOmml: false);
+
+        Assert.Equal(2, converted);
+        Assert.Equal(1, converter.MtefToOmmlCalls);
+        Assert.Equal(1, converter.SvgToOmmlCalls);
+        Assert.All(app.ActiveDocument.Content.InlineShapes.Items, s => Assert.NotNull(s.Range.LastInsertedXml));
+    }
+
+    [Fact]
+    public void ConvertEquations_OmmlToMathTypeSvg_ConvertsOmmlInPlace()
+    {
+        string ommlFlatOpc = BuildFlatOpc(includeOmml: true, includeOle: false, mtefPayload: [], includeSvg: false);
+
+        var app = new FakeWordApp(ommlFlatOpc, ommlFlatOpc);
+        app.ActiveDocument.Content.OMaths.Add(new FakeOMath(ommlFlatOpc));
+
+        var converter = new StubConverter();
+        var bridge = new WordComBridge(app, converter);
+
+        int converted = bridge.ConvertEquations(
+            ScanScope.WholeDocument,
+            ConversionDirection.OmmlToMathTypeSvg,
+            includeOle: false,
+            includeSvg: false,
+            includeOmml: true);
+
+        Assert.Equal(1, converted);
+        Assert.Equal(1, converter.OmmlToSvgCalls);
+        Assert.True(app.ActiveDocument.Content.OMaths.Items[0].Range.Deleted);
+        Assert.Single(app.ActiveDocument.Content.OMaths.Items[0].Range.InlineShapes.AddedPictures);
+    }
+
+    private static string BuildFlatOpc(bool includeOmml, bool includeOle, byte[] mtefPayload, bool includeSvg)
+    {
+        var sb = new StringBuilder();
+        sb.Append("""<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">""");
+        sb.Append("""<pkg:part pkg:name="/word/_rels/document.xml.rels" pkg:contentType="application/xml"><pkg:xmlData><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        if (includeOle)
+            sb.Append("""<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/>""");
+        if (includeSvg)
+            sb.Append("""<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.svg"/>""");
+        sb.Append("</Relationships></pkg:xmlData></pkg:part>");
+
+        sb.Append("""<pkg:part pkg:name="/word/document.xml" pkg:contentType="application/xml"><pkg:xmlData>""");
+        sb.Append("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body>""");
+        if (includeOmml)
+            sb.Append($"<w:p>{SampleOmml}</w:p>");
+        if (includeOle)
+            sb.Append("""<w:p><w:r><w:object><o:OLEObject Type="Embed" ProgID="Equation.DSMT4" r:id="rId1"/></w:object></w:r></w:p>""");
+        if (includeSvg)
+            sb.Append("""<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>""");
+        sb.Append("</w:body></w:document></pkg:xmlData></pkg:part>");
+
+        if (includeOle)
+        {
+            string oleB64 = Convert.ToBase64String(OleCompoundFileReaderTests.BuildMinimalCfb("Equation Native", mtefPayload));
+            sb.Append($"<pkg:part pkg:name=\"/word/embeddings/oleObject1.bin\" pkg:contentType=\"application/octet-stream\"><pkg:binaryData>{oleB64}</pkg:binaryData></pkg:part>");
+        }
+        if (includeSvg)
+        {
+            string svgB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(SampleSvg));
+            sb.Append($"<pkg:part pkg:name=\"/word/media/image1.svg\" pkg:contentType=\"image/svg+xml\"><pkg:binaryData>{svgB64}</pkg:binaryData></pkg:part>");
+        }
+
+        sb.Append("</pkg:package>");
+        return sb.ToString();
+    }
+
+    private sealed class StubConverter : IEquationConverter
+    {
+        public int MtefToOmmlCalls { get; private set; }
+        public int SvgToOmmlCalls { get; private set; }
+        public int OmmlToSvgCalls { get; private set; }
+
+        public string ConvertMtefBytesToOmml(byte[] mtefBytes)
+        {
+            MtefToOmmlCalls++;
+            return SampleOmml;
+        }
+
+        public string ConvertSvgToOmml(string svgContent)
+        {
+            SvgToOmmlCalls++;
+            return SampleOmml;
+        }
+
+        public string ConvertOmmlToSvg(string ommlXml)
+        {
+            OmmlToSvgCalls++;
+            return SampleSvg;
+        }
+
+        public byte[] ConvertOmmlToMtefBytes(string ommlXml) => [0x1C, 0x00];
+    }
+
+    public sealed class FakeWordApp
+    {
+        public FakeDocuments Documents { get; } = new();
+        public FakeDocument ActiveDocument { get; }
+        public FakeSelection Selection { get; }
+
+        public FakeWordApp(string wholeDocXml, string selectionXml)
+        {
+            ActiveDocument = new FakeDocument(wholeDocXml);
+            Selection = new FakeSelection(selectionXml);
+        }
+    }
+
+    public sealed class FakeDocuments
+    {
+        public int Count => 1;
+    }
+
+    public sealed class FakeDocument(string xml)
+    {
+        public FakeRange Content { get; } = new(xml);
+    }
+
+    public sealed class FakeSelection(string xml)
+    {
+        public FakeRange Range { get; } = new(xml);
+    }
+
+    public sealed class FakeRange(string xml)
+    {
+        public string WordOpenXML { get; } = xml;
+        public FakeOMaths OMaths { get; } = new();
+        public FakeInlineShapes InlineShapes { get; } = new();
+        public string? LastInsertedXml { get; private set; }
+        public bool Deleted { get; private set; }
+
+        public void InsertXML(string xml) => LastInsertedXml = xml;
+        public void Delete() => Deleted = true;
+    }
+
+    public sealed class FakeOMaths
+    {
+        public List<FakeOMath> Items { get; } = [];
+        public int Count => Items.Count;
+        public void Add(FakeOMath item) => Items.Add(item);
+        public FakeOMath Item(int index) => Items[index - 1];
+    }
+
+    public sealed class FakeOMath(string xml)
+    {
+        public FakeRange Range { get; } = new(xml);
+    }
+
+    public sealed class FakeInlineShapes
+    {
+        public List<FakeInlineShape> Items { get; } = [];
+        public List<string> AddedPictures { get; } = [];
+        public int Count => Items.Count;
+        public void Add(FakeInlineShape item) => Items.Add(item);
+        public FakeInlineShape Item(int index) => Items[index - 1];
+        public void AddPicture(string fileName, bool linkToFile, bool saveWithDocument) => AddedPictures.Add(fileName);
+    }
+
+    public sealed class FakeInlineShape(int type, string? progId, string xml)
+    {
+        public int Type { get; } = type;
+        public FakeOleFormat OLEFormat { get; } = new(progId);
+        public FakeRange Range { get; } = new(xml);
+    }
+
+    public sealed class FakeOleFormat(string? progId)
+    {
+        public string? ProgID { get; } = progId;
+    }
+}

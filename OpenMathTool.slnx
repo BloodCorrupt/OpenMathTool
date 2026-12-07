@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenMathTool.App/OpenMathTool.App.csproj" />
+    <Project Path="src/OpenMathTool.Core/OpenMathTool.Core.csproj" />
+    <Project Path="src/OpenMathTool.Installer/OpenMathTool.Installer.csproj" />
+    <Project Path="src/OpenMathTool.WordAddin/OpenMathTool.WordAddin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenMathTool.Core.Tests/OpenMathTool.Core.Tests.csproj" />
+    <Project Path="tests/OpenMathTool.Installer.Tests/OpenMathTool.Installer.Tests.csproj" />
+    <Project Path="tests/OpenMathTool.WordAddin.Tests/OpenMathTool.WordAddin.Tests.csproj" />
+  </Folder>
+</Solution>
