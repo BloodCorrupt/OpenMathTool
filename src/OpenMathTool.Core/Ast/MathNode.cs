@@ -90,6 +90,37 @@ public enum SpaceKind
 }
 
 /// <summary>
+/// MathType 1:1 style classification for runs and characters.
+/// </summary>
+public enum MathStyleKind
+{
+    Math,
+    Text,
+    Function,
+    Variable,
+    GreekSymbol,
+    VectorMatrix,
+    User1,
+    User2,
+    Other
+}
+
+/// <summary>
+/// MathType 1:1 size classification for runs and characters.
+/// </summary>
+public enum MathSizeKind
+{
+    Full,
+    Subscript,
+    SubSubscript,
+    Symbol,
+    SubSymbol,
+    User1,
+    User2,
+    Custom
+}
+
+/// <summary>
 /// Base class for all nodes in the unified OpenMathTool Math AST.
 /// </summary>
 public abstract record MathNode
@@ -149,8 +180,15 @@ public abstract record MathNode
     /// <summary>
     /// Creates a plain text node.
     /// </summary>
-    public static MathTextNode PlainText(string text, bool isBold = false, bool isItalic = false)
-        => new(text, isBold, isItalic);
+    public static MathTextNode PlainText(
+        string text,
+        bool isBold = false,
+        bool isItalic = false,
+        string? fontFamily = null,
+        MathStyleKind style = MathStyleKind.Text,
+        MathSizeKind size = MathSizeKind.Full,
+        double? fontSizePt = null)
+        => new(text, isBold, isItalic, fontFamily, style, size, fontSizePt);
 
     /// <summary>
     /// Creates a fenced/delimited expression node.
@@ -309,19 +347,32 @@ public sealed record MathAccentNode(
 /// </summary>
 public sealed record MathIdentifierNode(
     string Text,
-    MathVariant Variant = MathVariant.Italic) : MathNode;
+    MathVariant Variant = MathVariant.Italic,
+    string? FontFamily = null,
+    MathStyleKind? Style = null,
+    MathSizeKind Size = MathSizeKind.Full,
+    double? FontSizePt = null) : MathNode;
 
 /// <summary>
 /// A numeric literal.
 /// </summary>
-public sealed record MathNumberNode(string Text) : MathNode;
+public sealed record MathNumberNode(
+    string Text,
+    string? FontFamily = null,
+    MathStyleKind? Style = null,
+    MathSizeKind Size = MathSizeKind.Full,
+    double? FontSizePt = null) : MathNode;
 
 /// <summary>
 /// A mathematical operator or relation symbol.
 /// </summary>
 public sealed record MathOperatorNode(
     string Text,
-    OperatorForm Form = OperatorForm.Infix) : MathNode;
+    OperatorForm Form = OperatorForm.Infix,
+    string? FontFamily = null,
+    MathStyleKind? Style = null,
+    MathSizeKind Size = MathSizeKind.Full,
+    double? FontSizePt = null) : MathNode;
 
 /// <summary>
 /// Plain text inside a math expression.
@@ -329,7 +380,11 @@ public sealed record MathOperatorNode(
 public sealed record MathTextNode(
     string Text,
     bool IsBold = false,
-    bool IsItalic = false) : MathNode;
+    bool IsItalic = false,
+    string? FontFamily = null,
+    MathStyleKind Style = MathStyleKind.Text,
+    MathSizeKind Size = MathSizeKind.Full,
+    double? FontSizePt = null) : MathNode;
 
 /// <summary>
 /// Explicit horizontal whitespace in math mode.

@@ -3,30 +3,127 @@
   <ribbon>
     <tabs>
       <tab id="OpenMathToolTab" label="OpenMathTool">
-        <group id="EquationsGroup" label="Equations">
-          <button id="InsertEquationBtn"
-                  label="Insert Equation"
+        <group id="InsertEquationsGroup" label="Insert Equations">
+          <button id="InsertInlineBtn"
+                  label="Inline"
                   size="large"
-                  imageMso="EquationInsertNew"
-                  screentip="Insert New Equation"
-                  supertip="Launch OpenMathTool to create and insert an equation at the cursor."
-                  onAction="OnInsertEquation" />
+                  getImage="GetRibbonImage"
+                  screentip="Insert Inline Equation"
+                  supertip="Launch OpenMathTool to create and insert an inline equation at the cursor."
+                  onAction="OnInsertInline" />
+          <button id="InsertDisplayBtn"
+                  label="Display"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Insert Display Equation"
+                  supertip="Launch OpenMathTool to create and insert a centered display equation."
+                  onAction="OnInsertDisplay" />
+          <button id="InsertRightNumBtn"
+                  label="Right-numbered"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Insert Right-Numbered Equation"
+                  supertip="Launch OpenMathTool to insert a centered equation with a right-aligned equation number."
+                  onAction="OnInsertRightNumbered" />
+        </group>
+
+        <group id="SymbolsGroup" label="Symbols">
           <button id="EditSelectedBtn"
                   label="Edit Selected"
                   size="large"
-                  imageMso="EquationEdit"
+                  getImage="GetRibbonImage"
                   screentip="Edit Selected Equation"
                   supertip="Auto-detect and edit the selected Word OMML, MathType OLE, or SVG-MathType equation."
                   onAction="OnEditSelected" />
-        </group>
-        <group id="ConvertGroup" label="Convert">
-          <button id="ScanConvertBtn"
-                  label="Scan &amp; Convert"
+          <button id="InsertSymbolBtn"
+                  label="Insert Symbol..."
                   size="large"
-                  imageMso="ConvertTextToTable"
+                  getImage="GetRibbonImage"
+                  screentip="Insert Math Symbol"
+                  supertip="Pick a Greek letter, operator, relation, arrow, or set symbol to insert at cursor."
+                  onAction="OnInsertSymbol" />
+        </group>
+
+        <group id="EquationNumbersGroup" label="Equation Numbers">
+          <button id="InsertNumberBtn"
+                  label="Insert Number"
+                  size="normal"
+                  getImage="GetRibbonImage"
+                  screentip="Insert Equation Number"
+                  supertip="Insert the next sequential equation number (e.g., (1.1)) at the cursor."
+                  onAction="OnInsertEquationNumber" />
+          <button id="InsertRefBtn"
+                  label="Insert Reference"
+                  size="normal"
+                  getImage="GetRibbonImage"
+                  screentip="Insert Equation Reference"
+                  supertip="Insert a reference to an existing equation number in the document."
+                  onAction="OnInsertEquationReference" />
+          <button id="ChaptersBtn"
+                  label="Chapters &amp; Sections"
+                  size="normal"
+                  getImage="GetRibbonImage"
+                  screentip="Chapters &amp; Sections"
+                  supertip="Configure chapter and section numbering format for equation numbers."
+                  onAction="OnChaptersAndSections" />
+        </group>
+
+        <group id="BrowseGroup" label="Browse">
+          <button id="PrevEqBtn"
+                  label="Previous"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Previous Equation"
+                  supertip="Navigate to the previous equation in the document."
+                  onAction="OnPreviousEquation" />
+          <button id="NextEqBtn"
+                  label="Next"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Next Equation"
+                  supertip="Navigate to the next equation in the document."
+                  onAction="OnNextEquation" />
+        </group>
+
+        <group id="FormatGroup" label="Format">
+          <button id="PrefsBtn"
+                  label="Equation Preferences"
+                  size="normal"
+                  getImage="GetRibbonImage"
+                  screentip="Equation Preferences"
+                  supertip="Configure default equation font, size, and display preferences."
+                  onAction="OnEquationPreferences" />
+          <button id="FormatEqBtn"
+                  label="Format Equations"
+                  size="normal"
+                  getImage="GetRibbonImage"
+                  screentip="Format Equations"
+                  supertip="Apply consistent font and size formatting to equations in the document."
+                  onAction="OnFormatEquations" />
+          <button id="ScanConvertBtn"
+                  label="Convert Equations"
+                  size="normal"
+                  getImage="GetRibbonImage"
                   screentip="Scan &amp; Convert Equations"
                   supertip="Scan the whole document or selected section and convert between MathType (OLE/SVG) and Word OMML."
                   onAction="OnScanAndConvert" />
+        </group>
+
+        <group id="PublishGroup" label="Publish">
+          <button id="ExportEqBtn"
+                  label="Export Equations"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Export Equations"
+                  supertip="Export all equations in the document to SVG, MathML, LaTeX, or OMML files."
+                  onAction="OnExportEquations" />
+          <button id="ToggleTexBtn"
+                  label="Toggle TeX"
+                  size="large"
+                  getImage="GetRibbonImage"
+                  screentip="Toggle TeX"
+                  supertip="Convert selected $...$ or $$...$$ LaTeX text to a Word OMML equation, or OMML back to TeX."
+                  onAction="OnToggleTex" />
         </group>
       </tab>
     </tabs>

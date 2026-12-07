@@ -17,10 +17,19 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
     private dynamic? _application;
     private dynamic? _ribbon;
     private readonly IEquationConverter _converter = new CoreEquationConverter();
+    private readonly EquationNumberingOptions _options = new();
+    private readonly List<string> _insertedNumbers = [];
 
     public void OnConnection(object application, ext_ConnectMode connectMode, object addInInst, ref Array custom)
     {
-        _application = application;
+        try
+        {
+            _application = application;
+        }
+        catch
+        {
+            // Never let unhandled exceptions escape OnConnection
+        }
     }
 
     public void OnDisconnection(ext_DisconnectMode removeMode, ref Array custom)
@@ -43,13 +52,20 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
 
     public string GetCustomUI(string ribbonID)
     {
-        using var stream = Assembly.GetExecutingAssembly()
-            .GetManifestResourceStream("OpenMathTool.WordAddin.Ribbon.xml");
-        if (stream is null)
-            return string.Empty;
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly()
+                .GetManifestResourceStream("OpenMathTool.WordAddin.Ribbon.xml");
+            if (stream is null)
+                return string.Empty;
 
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     public void OnRibbonLoad(object ribbonUI)
@@ -57,22 +73,25 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         _ribbon = ribbonUI;
     }
 
-    public void OnInsertEquation(IRibbonControl control)
+    public object? GetRibbonImage(IRibbonControl control)
     {
-        if (_application is null)
+        return RibbonImageProvider.GetPictureDispForControl(control?.Id ?? string.Empty);
+    }
+
+    public void OnInsertInline(IRibbonControl control) => InsertWithPlacement(EquationPlacement.Inline);
+    public void OnInsertDisplay(IRibbonControl control) => InsertWithPlacement(EquationPlacement.Display);
+    public void OnInsertRightNumbered(IRibbonControl control) => InsertWithPlacement(EquationPlacement.RightNumbered);
+
+    public void OnInsertEquation(IRibbonControl control) => InsertWithPlacement(EquationPlacement.Inline);
+
+    private void InsertWithPlacement(EquationPlacement placement)
+    {
+        if (!TryCreateBridge(out var bridge))
             return;
 
         try
         {
-            var bridge = new WordComBridge(_application, _converter);
-            if (!bridge.HasActiveDocument)
-            {
-                MessageBox.Show("Please open a Word document before inserting an equation.",
-                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            bridge.InsertEquationFromApp();
+            bridge.InsertEquationFromApp(placement, _options);
         }
         catch (Exception ex)
         {
@@ -83,18 +102,15 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
 
     public void OnEditSelected(IRibbonControl control)
     {
-        if (_application is null)
+        if (!TryCreateBridge(out var bridge))
             return;
 
         try
         {
-            var bridge = new WordComBridge(_application, _converter);
-            if (!bridge.EditSelectedEquation(out string statusMessage))
+            if (!bridge.EditSelectedEquation(out string statusMessage)
+                && !string.Equals(statusMessage, "Edit cancelled.", StringComparison.Ordinal))
             {
-                if (!string.Equals(statusMessage, "Edit cancelled.", StringComparison.Ordinal))
-                {
-                    MessageBox.Show(statusMessage, "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                }
+                MessageBox.Show(statusMessage, "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
         catch (Exception ex)
@@ -104,21 +120,138 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         }
     }
 
-    public void OnScanAndConvert(IRibbonControl control)
+    public void OnInsertSymbol(IRibbonControl control)
     {
-        if (_application is null)
+        if (!TryCreateBridge(out var bridge))
             return;
 
         try
         {
-            var bridge = new WordComBridge(_application, _converter);
-            if (!bridge.HasActiveDocument)
+            using var picker = new SymbolPickerForm();
+            if (picker.ShowDialog() == DialogResult.OK && !string.IsNullOrEmpty(picker.SelectedSymbol))
             {
-                MessageBox.Show("Please open a Word document before scanning.",
-                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                bridge.InsertSymbol(picker.SelectedSymbol);
             }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to insert symbol: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
 
+    public void OnInsertEquationNumber(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            string? num = bridge.InsertEquationNumber(_options);
+            if (!string.IsNullOrEmpty(num))
+                _insertedNumbers.Add(num);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to insert equation number: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnInsertEquationReference(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            string target = _insertedNumbers.Count > 0 ? _insertedNumbers[^1] : "(1.1)";
+            bridge.InsertEquationReference(target);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to insert equation reference: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnChaptersAndSections(IRibbonControl control)
+    {
+        using var dialog = new ChaptersSectionsForm(_options);
+        dialog.ShowDialog();
+    }
+
+    public void OnPreviousEquation(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            if (!bridge.NavigateEquation(forward: false))
+            {
+                MessageBox.Show("No equations found in the active document.",
+                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Navigation failed: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnNextEquation(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            if (!bridge.NavigateEquation(forward: true))
+            {
+                MessageBox.Show("No equations found in the active document.",
+                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Navigation failed: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnEquationPreferences(IRibbonControl control)
+    {
+        using var dialog = new EquationPreferencesForm(_options);
+        dialog.ShowDialog();
+    }
+
+    public void OnFormatEquations(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            int count = bridge.FormatEquations(ScanScope.WholeDocument, _options.DefaultFontFamily, _options.DefaultFontSizePt);
+            MessageBox.Show($"Formatted {count} equation(s) with {_options.DefaultFontFamily} ({_options.DefaultFontSizePt} pt).",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Format Equations failed: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnScanAndConvert(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
             using var dialog = new ScanConvertForm(bridge);
             dialog.ShowDialog();
         }
@@ -127,5 +260,66 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
             MessageBox.Show($"Scan & Convert failed: {ex.Message}",
                 "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    public void OnExportEquations(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            using var folderDialog = new FolderBrowserDialog
+            {
+                Description = "Select folder to export equations (SVG)"
+            };
+            if (folderDialog.ShowDialog() != DialogResult.OK)
+                return;
+
+            int count = bridge.ExportEquations(folderDialog.SelectedPath, "svg");
+            MessageBox.Show($"Exported {count} equation(s) to {folderDialog.SelectedPath}.",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Export Equations failed: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    public void OnToggleTex(IRibbonControl control)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            if (!bridge.ToggleTex(out string statusMessage))
+            {
+                MessageBox.Show(statusMessage, "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Toggle TeX failed: {ex.Message}",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private bool TryCreateBridge(out WordComBridge bridge)
+    {
+        bridge = null!;
+        if (_application is null)
+            return false;
+
+        bridge = new WordComBridge(_application, _converter);
+        if (!bridge.HasActiveDocument)
+        {
+            MessageBox.Show("Please open a Word document first.",
+                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+
+        return true;
     }
 }

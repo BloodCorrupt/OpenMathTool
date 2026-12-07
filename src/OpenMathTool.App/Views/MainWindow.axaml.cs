@@ -4,6 +4,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using OpenMathTool.App.Models;
 using OpenMathTool.App.ViewModels;
 
 namespace OpenMathTool.App.Views;
@@ -63,12 +64,31 @@ public partial class MainWindow : Window
         };
 
         MathCanvas.EquationEdited += (_, _) => vm.NotifyCanvasEdited();
-        MathCanvas.SpecialKeyAction += (_, action) =>
+        MathCanvas.SpecialKeyAction += async (_, action) =>
         {
             switch (action)
             {
                 case "undo": vm.Undo(); break;
                 case "redo": vm.Redo(); break;
+                case "cut": vm.CutSelection(); break;
+                case "copy": vm.CopySelection(); break;
+                case "paste":
+                    var cb = GetTopLevel(this)?.Clipboard;
+                    if (cb is not null)
+                    {
+                        var txt = await cb.GetTextAsync();
+                        if (!string.IsNullOrEmpty(txt))
+                            vm.PasteText(txt);
+                    }
+                    break;
+                case "style:math": vm.ApplyStyleToSelection(EditorStyleKind.Math); break;
+                case "style:text": vm.ApplyStyleToSelection(EditorStyleKind.Text); break;
+                case "style:function": vm.ApplyStyleToSelection(EditorStyleKind.Function); break;
+                case "style:variable": vm.ApplyStyleToSelection(EditorStyleKind.Variable); break;
+                case "style:greek": vm.ApplyStyleToSelection(EditorStyleKind.GreekSymbol); break;
+                case "style:matrix": vm.ApplyStyleToSelection(EditorStyleKind.VectorMatrix); break;
+                case "style:user1": vm.ApplyStyleToSelection(EditorStyleKind.User1); break;
+                case "style:user2": vm.ApplyStyleToSelection(EditorStyleKind.User2); break;
                 default: vm.ExecuteInsertAction(action); break;
             }
         };
@@ -149,4 +169,115 @@ public partial class MainWindow : Window
     }
 
     private void OnCancelWordClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnExitClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnQuickSaveClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (!string.IsNullOrEmpty(vm.CurrentFilePath))
+            vm.SaveToFile(vm.CurrentFilePath);
+        else
+            OnSaveFileClick(sender, e);
+    }
+
+    private void OnCutClick(object? sender, RoutedEventArgs e) => Vm?.CutSelection();
+    private void OnCopyClick(object? sender, RoutedEventArgs e) => Vm?.CopySelection();
+    private async void OnPasteClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var cb = GetTopLevel(this)?.Clipboard;
+        if (cb is not null)
+        {
+            var txt = await cb.GetTextAsync();
+            if (!string.IsNullOrEmpty(txt))
+                vm.PasteText(txt);
+        }
+    }
+
+    private void OnSelectAllClick(object? sender, RoutedEventArgs e) => Vm?.SelectAllInActiveRow();
+
+    private void OnToggleCodePaneClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm)
+            vm.IsCodePaneVisible = !vm.IsCodePaneVisible;
+    }
+
+    private void OnStyleMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var tag = (sender as Control)?.Tag as string;
+        if (Enum.TryParse<EditorStyleKind>(tag, out var style))
+            vm.ApplyStyleToSelection(style);
+    }
+
+    private async void OnOtherFontClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dlg = new FontPickerDialog(vm.CurrentFontFamily);
+        var ok = await dlg.ShowDialog<bool>(this);
+        if (ok && !string.IsNullOrWhiteSpace(dlg.SelectedFont))
+            vm.ApplyStyleToSelection(vm.CurrentStyle, dlg.SelectedFont, dlg.IsBold, dlg.IsItalic);
+    }
+
+    private async void OnDefineStylesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dlg = new DefineStylesDialog(vm.Preferences);
+        await dlg.ShowDialog<bool>(this);
+    }
+
+    private void OnSizeMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var tag = (sender as Control)?.Tag as string;
+        if (tag == "Reset")
+        {
+            vm.ResetSelectionSize();
+            return;
+        }
+        if (Enum.TryParse<EditorSizeKind>(tag, out var size))
+            vm.ApplySizeToSelection(size);
+    }
+
+    private void OnAdjustSizeClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && (sender as Control)?.Tag is string tag && double.TryParse(tag, out double delta))
+            vm.AdjustSelectionSize(delta);
+    }
+
+    private async void OnOtherSizeClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dlg = new DefineSizesDialog(vm.Preferences);
+        var ok = await dlg.ShowDialog<bool>(this);
+        if (ok)
+            vm.ApplySizeToSelection(EditorSizeKind.Custom, vm.Preferences.FullSizePt);
+    }
+
+    private async void OnDefineSizesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dlg = new DefineSizesDialog(vm.Preferences);
+        await dlg.ShowDialog<bool>(this);
+    }
+
+    private async void OnInsertSymbolClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var dlg = new InsertSymbolDialog();
+        var ok = await dlg.ShowDialog<bool>(this);
+        if (ok && !string.IsNullOrEmpty(dlg.SelectedSymbol))
+            vm.InsertSymbol(dlg.SelectedSymbol);
+    }
+
+    private async void OnPreferencesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var section = (sender as Control)?.Tag as string ?? "Preferences";
+        var dlg = new PreferencesDialog(vm.Preferences, section);
+        var ok = await dlg.ShowDialog<bool>(this);
+        if (ok)
+            MathCanvas.ShowPlaceholders = vm.Preferences.ShowPlaceholders;
+    }
 }

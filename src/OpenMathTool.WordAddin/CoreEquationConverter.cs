@@ -4,7 +4,7 @@ namespace OpenMathTool.WordAddin;
 
 /// <summary>
 /// Implements <see cref="IEquationConverter"/> using OpenMathTool.Core's
-/// MTEF, OMML, and SVG-MathType converters.
+/// MTEF, OMML, LaTeX, MathML, and SVG-MathType converters.
 /// </summary>
 public sealed class CoreEquationConverter : IEquationConverter
 {
@@ -30,5 +30,23 @@ public sealed class CoreEquationConverter : IEquationConverter
     {
         var ast = OmmlConverter.FromOmml(ommlXml);
         return MtefConverter.ToBytes(ast, includeOleHeader: true);
+    }
+
+    public string ConvertLatexToOmml(string latex)
+    {
+        var ast = LatexConverter.FromLatex(latex);
+        return OmmlConverter.ToOmml(ast);
+    }
+
+    public string ConvertOmmlToLatex(string ommlXml)
+    {
+        var ast = OmmlConverter.FromOmml(ommlXml);
+        return LatexConverter.ToLatex(ast);
+    }
+
+    public string ConvertOmmlToMathMl(string ommlXml)
+    {
+        var ast = OmmlConverter.FromOmml(ommlXml);
+        return MathMlConverter.ToMathMl(ast);
     }
 }

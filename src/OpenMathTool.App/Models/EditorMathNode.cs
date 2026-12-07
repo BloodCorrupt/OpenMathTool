@@ -10,6 +10,31 @@ public enum TokenKind
     Function
 }
 
+public enum EditorStyleKind
+{
+    Math,
+    Text,
+    Function,
+    Variable,
+    GreekSymbol,
+    VectorMatrix,
+    User1,
+    User2,
+    Other
+}
+
+public enum EditorSizeKind
+{
+    Full,
+    Subscript,
+    SubSubscript,
+    Symbol,
+    SubSymbol,
+    User1,
+    User2,
+    Custom
+}
+
 public abstract class EditorMathNode
 {
     public EditorMathNode? Parent { get; set; }
@@ -62,19 +87,39 @@ public sealed class RowNode : EditorMathNode
 
 public sealed class TokenNode : EditorMathNode
 {
-    public TokenNode(string text, TokenKind kind = TokenKind.Identifier)
+    public TokenNode(
+        string text,
+        TokenKind kind = TokenKind.Identifier,
+        string? fontFamily = null,
+        EditorStyleKind style = EditorStyleKind.Math,
+        EditorSizeKind size = EditorSizeKind.Full,
+        double? fontSizePt = null,
+        bool? isBold = null,
+        bool? isItalic = null)
     {
         Text = text;
         Kind = kind;
+        FontFamily = fontFamily;
+        Style = style;
+        Size = size;
+        FontSizePt = fontSizePt;
+        IsBold = isBold;
+        IsItalic = isItalic;
     }
 
     public string Text { get; set; }
     public TokenKind Kind { get; set; }
+    public string? FontFamily { get; set; }
+    public EditorStyleKind Style { get; set; }
+    public EditorSizeKind Size { get; set; }
+    public double? FontSizePt { get; set; }
+    public bool? IsBold { get; set; }
+    public bool? IsItalic { get; set; }
 
     public override IEnumerable<RowNode> GetChildRows() => [];
 
     public override EditorMathNode Clone(EditorMathNode? parent = null)
-        => new TokenNode(Text, Kind) { Parent = parent };
+        => new TokenNode(Text, Kind, FontFamily, Style, Size, FontSizePt, IsBold, IsItalic) { Parent = parent };
 }
 
 public sealed class FractionNode : EditorMathNode

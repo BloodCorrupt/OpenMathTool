@@ -42,6 +42,7 @@ public static class SvgMathConverter
 
             var metadata = new XElement(SvgNs + "metadata",
                 MathMlConverter.ToMathMlElement(node, includeNamespace: true),
+                OmmlConverter.ToOmmlElement(node),
                 new XElement(OmtNs + "mtef", new XAttribute("encoding", "base64"), mtefB64));
             svg.Add(metadata);
         }
@@ -103,11 +104,18 @@ public static class SvgMathConverter
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(svgContent);
 
-        if (TryExtractMtef(svgContent, out var mtefBytes) && mtefBytes is not null)
-            return MtefConverter.FromBytes(mtefBytes);
-
         var doc = XDocument.Parse(svgContent);
         var root = doc.Root ?? throw new InvalidOperationException("Empty SVG document.");
+
+        if (root.Attribute("data-generator")?.Value == "OpenMathTool")
+        {
+            var ommlEl = root.Descendants().FirstOrDefault(e => e.Name.LocalName == "oMath");
+            if (ommlEl is not null)
+                return OmmlConverter.FromOmmlElement(ommlEl);
+        }
+
+        if (TryExtractMtef(svgContent, out var mtefBytes) && mtefBytes is not null)
+            return MtefConverter.FromBytes(mtefBytes);
 
         var mathEl = root.Descendants().FirstOrDefault(e => e.Name.LocalName == "math");
         if (mathEl is not null)
@@ -301,8 +309,9 @@ public static class SvgMathConverter
             default:
             {
                 string txt = GetLeafText(node);
-                double w = Math.Max(fontSize * 0.4, txt.Length * fontSize * 0.56);
-                return new LayoutBox(node, w, fontSize * 0.78, fontSize * 0.24, fontSize, []);
+                double effSize = GetEffectiveFontSize(node, fontSize);
+                double w = Math.Max(effSize * 0.4, txt.Length * effSize * 0.56);
+                return new LayoutBox(node, w, effSize * 0.78, effSize * 0.24, effSize, []);
             }
         }
     }
@@ -477,16 +486,26 @@ public static class SvgMathConverter
 
             default:
             {
-                bool isItalic = box.Node is MathIdentifierNode id && id.Variant is MathVariant.Italic or MathVariant.BoldItalic;
+                bool isItalic = box.Node is MathIdentifierNode id && id.Variant is MathVariant.Italic or MathVariant.BoldItalic
+                                || box.Node is MathTextNode { IsItalic: true };
                 bool isBold = box.Node is MathIdentifierNode idb && idb.Variant is MathVariant.Bold or MathVariant.BoldItalic
                               || box.Node is MathTextNode { IsBold: true };
-                g.Add(CreateTextElement(GetLeafText(box.Node), x, baselineY, box.FontSize, isItalic, isBold));
+                string? fontFamily = GetFontFamily(box.Node);
+                g.Add(CreateTextElement(GetLeafText(box.Node), x, baselineY, box.FontSize, isItalic, isBold, fontFamily, preserveSpaces: box.Node is MathTextNode));
                 break;
             }
         }
     }
 
-    private static XElement CreateTextElement(string text, double x, double y, double fontSize, bool isItalic, bool isBold = false)
+    private static XElement CreateTextElement(
+        string text,
+        double x,
+        double y,
+        double fontSize,
+        bool isItalic,
+        bool isBold = false,
+        string? fontFamily = null,
+        bool preserveSpaces = false)
     {
         var el = new XElement(SvgNs + "text",
             new XAttribute("x", Fmt(x)),
@@ -494,12 +513,56 @@ public static class SvgMathConverter
             new XAttribute("font-size", Fmt(fontSize)),
             new XAttribute("stroke", "none"),
             text);
+        if (preserveSpaces || (text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]) || text.Contains("  ", StringComparison.Ordinal))))
+            el.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+        if (!string.IsNullOrWhiteSpace(fontFamily))
+            el.SetAttributeValue("font-family", fontFamily);
         if (isItalic)
             el.SetAttributeValue("font-style", "italic");
         if (isBold)
             el.SetAttributeValue("font-weight", "bold");
         return el;
     }
+
+    private static double GetEffectiveFontSize(MathNode node, double baseSize)
+    {
+        double? pt = node switch
+        {
+            MathTextNode t => t.FontSizePt,
+            MathIdentifierNode i => i.FontSizePt,
+            MathNumberNode n => n.FontSizePt,
+            MathOperatorNode o => o.FontSizePt,
+            _ => null
+        };
+        if (pt.HasValue && pt.Value > 0)
+            return pt.Value * (BaseFontSize / 12.0);
+
+        var size = node switch
+        {
+            MathTextNode t => t.Size,
+            MathIdentifierNode i => i.Size,
+            MathNumberNode n => n.Size,
+            MathOperatorNode o => o.Size,
+            _ => MathSizeKind.Full
+        };
+        return size switch
+        {
+            MathSizeKind.Subscript => baseSize * 0.70,
+            MathSizeKind.SubSubscript => baseSize * 0.55,
+            MathSizeKind.Symbol => baseSize * 1.25,
+            MathSizeKind.SubSymbol => baseSize * 0.85,
+            _ => baseSize
+        };
+    }
+
+    private static string? GetFontFamily(MathNode node) => node switch
+    {
+        MathTextNode t => t.FontFamily,
+        MathIdentifierNode i => i.FontFamily,
+        MathNumberNode n => n.FontFamily,
+        MathOperatorNode o => o.FontFamily,
+        _ => null
+    };
 
     private static string GetLeafText(MathNode node) => node switch
     {

@@ -45,9 +45,14 @@ public sealed class CoreEquationConverterTests
 
         Assert.False(string.IsNullOrWhiteSpace(xml));
         var doc = XDocument.Parse(xml);
-        Assert.Contains("OnInsertEquation", xml);
+        Assert.DoesNotContain("imageMso", xml);
+        Assert.Contains("GetRibbonImage", xml);
+        Assert.Contains("OnInsertInline", xml);
+        Assert.Contains("OnInsertDisplay", xml);
+        Assert.Contains("OnInsertRightNumbered", xml);
         Assert.Contains("OnEditSelected", xml);
         Assert.Contains("OnScanAndConvert", xml);
+        Assert.Contains("OnToggleTex", xml);
         Assert.NotNull(doc.Root);
     }
 }

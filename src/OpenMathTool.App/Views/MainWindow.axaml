@@ -6,14 +6,87 @@
         x:Class="OpenMathTool.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="OpenMathTool — Equation Editor"
-        Width="1120"
-        Height="740"
+        Width="1220"
+        Height="760"
         MinWidth="860"
         MinHeight="560"
         Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
         WindowStartupLocation="CenterScreen">
 
   <DockPanel Background="{DynamicResource SystemRegionBrush}">
+    <!-- 1:1 MathType Menu Bar -->
+    <Menu DockPanel.Dock="Top" FontSize="12">
+      <MenuItem Header="_File">
+        <MenuItem Header="_New" Command="{Binding ClearCommand}" InputGesture="Ctrl+N" />
+        <MenuItem Header="_Open..." Click="OnOpenFileClick" InputGesture="Ctrl+O" />
+        <MenuItem Header="_Save" Click="OnQuickSaveClick" InputGesture="Ctrl+S" />
+        <MenuItem Header="Save _As..." Click="OnSaveFileClick" />
+        <Separator IsVisible="{Binding IsIpcEditMode}" />
+        <MenuItem Header="Save &amp; Return to _Word" Click="OnSaveAndReturnWordClick" IsVisible="{Binding IsIpcEditMode}" />
+        <Separator />
+        <MenuItem Header="E_xit" Click="OnExitClick" />
+      </MenuItem>
+
+      <MenuItem Header="_Edit">
+        <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z" />
+        <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y" />
+        <Separator />
+        <MenuItem Header="Cu_t" Click="OnCutClick" InputGesture="Ctrl+X" />
+        <MenuItem Header="_Copy" Click="OnCopyClick" InputGesture="Ctrl+C" />
+        <MenuItem Header="_Paste" Click="OnPasteClick" InputGesture="Ctrl+V" />
+        <MenuItem Header="C_lear" Command="{Binding ClearCommand}" />
+        <Separator />
+        <MenuItem Header="Insert _Symbol..." Click="OnInsertSymbolClick" />
+        <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGesture="Ctrl+A" />
+      </MenuItem>
+
+      <MenuItem Header="_View">
+        <MenuItem Header="Zoom _In" Command="{Binding ZoomInCommand}" />
+        <MenuItem Header="Zoom _Out" Command="{Binding ZoomOutCommand}" />
+        <Separator />
+        <MenuItem Header="Toggle _Dark / Light Theme" Command="{Binding ToggleThemeCommand}" />
+        <MenuItem Header="Toggle _Code Pane" Click="OnToggleCodePaneClick" />
+      </MenuItem>
+
+      <MenuItem Header="_Style">
+        <MenuItem Header="_Math" Tag="Math" Click="OnStyleMenuClick" InputGesture="Ctrl+OemPlus" />
+        <MenuItem Header="_Text (Preserves Spaces)" Tag="Text" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+E" />
+        <MenuItem Header="_Function" Tag="Function" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+F" />
+        <MenuItem Header="_Variable" Tag="Variable" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+V" />
+        <MenuItem Header="_Greek-Symbol" Tag="GreekSymbol" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+G" />
+        <MenuItem Header="Vector-_Matrix" Tag="VectorMatrix" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+B" />
+        <MenuItem Header="User _1" Tag="User1" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+U" />
+        <MenuItem Header="User _2" Tag="User2" Click="OnStyleMenuClick" InputGesture="Ctrl+Alt+Shift+U" />
+        <Separator />
+        <MenuItem Header="_Other... (Font Picker)" Click="OnOtherFontClick" />
+        <MenuItem Header="_Define..." Click="OnDefineStylesClick" />
+      </MenuItem>
+
+      <MenuItem Header="Si_ze">
+        <MenuItem Header="_Full" Tag="Full" Click="OnSizeMenuClick" />
+        <MenuItem Header="_Subscript" Tag="Subscript" Click="OnSizeMenuClick" />
+        <MenuItem Header="Sub-Su_bscript" Tag="SubSubscript" Click="OnSizeMenuClick" />
+        <MenuItem Header="S_ymbol" Tag="Symbol" Click="OnSizeMenuClick" />
+        <MenuItem Header="Sub-Sy_mbol" Tag="SubSymbol" Click="OnSizeMenuClick" />
+        <MenuItem Header="User _1" Tag="User1" Click="OnSizeMenuClick" />
+        <MenuItem Header="User _2" Tag="User2" Click="OnSizeMenuClick" />
+        <MenuItem Header="_Other..." Click="OnOtherSizeClick" />
+        <Separator />
+        <MenuItem Header="Sm_aller" Tag="-2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemComma" />
+        <MenuItem Header="_Larger" Tag="2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemPeriod" />
+        <MenuItem Header="_Reset" Tag="Reset" Click="OnSizeMenuClick" />
+        <Separator />
+        <MenuItem Header="_Define..." Click="OnDefineSizesClick" />
+      </MenuItem>
+
+      <MenuItem Header="_Preferences">
+        <MenuItem Header="_Cut and Copy Preferences..." Tag="Cut and Copy Preferences" Click="OnPreferencesClick" />
+        <MenuItem Header="_Workspace Preferences..." Tag="Workspace Preferences" Click="OnPreferencesClick" />
+        <MenuItem Header="_Object Editing Preferences..." Tag="Object Editing Preferences" Click="OnPreferencesClick" />
+        <MenuItem Header="_Equation Preferences..." Tag="Equation Preferences" Click="OnPreferencesClick" />
+      </MenuItem>
+    </Menu>
+
     <!-- Top Command Bar -->
     <Border DockPanel.Dock="Top"
             Padding="10,6"
@@ -28,10 +101,15 @@
           <Separator Width="1" Margin="4,2" />
           <Button Classes="toolbar-btn" Content="Undo" Command="{Binding UndoCommand}" />
           <Button Classes="toolbar-btn" Content="Redo" Command="{Binding RedoCommand}" />
+          <Separator Width="1" Margin="4,2" />
+          <Button Classes="toolbar-btn" Content="Convert Selection → Text" Tag="Text" Click="OnStyleMenuClick"
+                  ToolTip.Tip="Convert selection to space-preserving Text mode (Ctrl+Shift+E)" />
+          <Button Classes="toolbar-btn" Content="Font..." Click="OnOtherFontClick"
+                  ToolTip.Tip="Choose any system or Bangla font for selection" />
         </StackPanel>
 
         <!-- Copy As Strip -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" Margin="12,0">
           <TextBlock Text="Copy:" VerticalAlignment="Center" FontSize="12" Opacity="0.7" Margin="0,0,4,0" />
           <Button Classes="toolbar-btn" Content="OMML" Tag="omml" Click="OnCopyFormatClick" ToolTip.Tip="Copy Word OMML XML" />
           <Button Classes="toolbar-btn" Content="MathML" Tag="mathml" Click="OnCopyFormatClick" ToolTip.Tip="Copy MathML XML" />
@@ -222,7 +300,7 @@
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" FontSize="12" Opacity="0.8" />
         <TextBlock Grid.Column="1" FontSize="12" Opacity="0.7"
-                   Text="{Binding CanvasFontSize, StringFormat='Zoom: {0:0}pt  |  Click canvas &amp; type, or Tab between slots'}" />
+                   Text="{Binding StyleStatusLabel, StringFormat='{}{0}  |  Click/drag to select, Tab between slots'}" />
       </Grid>
     </Border>
 
@@ -239,15 +317,22 @@
                                   RootNode="{Binding RootNode}"
                                   ActiveRow="{Binding ActiveRow, Mode=TwoWay}"
                                   CursorIndex="{Binding CursorIndex, Mode=TwoWay}"
+                                  SelectionAnchor="{Binding SelectionAnchor, Mode=TwoWay}"
+                                  CurrentStyle="{Binding CurrentStyle}"
+                                  CurrentSize="{Binding CurrentSize}"
+                                  CurrentFontFamily="{Binding CurrentFontFamily}"
+                                  CurrentFontSizePt="{Binding CurrentFontSizePt}"
                                   BaseFontSize="{Binding CanvasFontSize}"
                                   Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
         </ScrollViewer>
       </Border>
 
-      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Height="6" Background="Transparent" />
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Height="6" Background="Transparent"
+                    IsVisible="{Binding IsCodePaneVisible}" />
 
       <!-- Synchronized Live Code Pane -->
       <Border Grid.Row="2"
+              IsVisible="{Binding IsCodePaneVisible}"
               BorderThickness="1"
               BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
               CornerRadius="6"

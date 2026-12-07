@@ -15,6 +15,12 @@ public sealed class MainWindowViewModel : ObservableObject
     private RowNode _rootNode;
     private RowNode _activeRow;
     private int _cursorIndex;
+    private int? _selectionAnchor;
+    private EditorStyleKind _currentStyle = EditorStyleKind.Math;
+    private EditorSizeKind _currentSize = EditorSizeKind.Full;
+    private string? _currentFontFamily;
+    private double? _currentFontSizePt;
+    private bool _isCodePaneVisible = true;
     private double _canvasFontSize = 30.0;
     private bool _isDarkTheme;
     private int _selectedRibbonTabIndex;
@@ -36,6 +42,11 @@ public sealed class MainWindowViewModel : ObservableObject
             _rootNode = _engine.LoadFile(cliOptions.EditFile);
             _currentFilePath = cliOptions.EditFile;
             _statusMessage = $"Editing {Path.GetFileName(cliOptions.EditFile)} ({cliOptions.Format.ToUpperInvariant()})";
+        }
+        else if (cliOptions.StartBlank || cliOptions.IsIpcEditMode)
+        {
+            _rootNode = new RowNode();
+            _statusMessage = cliOptions.IsIpcEditMode ? "New Word Equation — click Save & Return to Word" : "Ready";
         }
         else
         {
@@ -83,6 +94,56 @@ public sealed class MainWindowViewModel : ObservableObject
         get => _cursorIndex;
         set => SetProperty(ref _cursorIndex, value);
     }
+
+    public EditorPreferences Preferences { get; } = new();
+
+    public int? SelectionAnchor
+    {
+        get => _selectionAnchor;
+        set => SetProperty(ref _selectionAnchor, value);
+    }
+
+    public EditorStyleKind CurrentStyle
+    {
+        get => _currentStyle;
+        set
+        {
+            if (SetProperty(ref _currentStyle, value))
+                OnPropertyChanged(nameof(StyleStatusLabel));
+        }
+    }
+
+    public EditorSizeKind CurrentSize
+    {
+        get => _currentSize;
+        set => SetProperty(ref _currentSize, value);
+    }
+
+    public string? CurrentFontFamily
+    {
+        get => _currentFontFamily;
+        set
+        {
+            if (SetProperty(ref _currentFontFamily, value))
+                OnPropertyChanged(nameof(StyleStatusLabel));
+        }
+    }
+
+    public double? CurrentFontSizePt
+    {
+        get => _currentFontSizePt;
+        set => SetProperty(ref _currentFontSizePt, value);
+    }
+
+    public bool IsCodePaneVisible
+    {
+        get => _isCodePaneVisible;
+        set => SetProperty(ref _isCodePaneVisible, value);
+    }
+
+    public string StyleStatusLabel => string.IsNullOrWhiteSpace(CurrentFontFamily)
+        ? $"Style: {CurrentStyle}"
+        : $"Style: {CurrentStyle} ({CurrentFontFamily})";
 
     public double CanvasFontSize
     {
@@ -307,6 +368,191 @@ public sealed class MainWindowViewModel : ObservableObject
         _engine.SaveFile(path, RootNode, formatOverride);
         CurrentFilePath = path;
         StatusMessage = $"Saved {Path.GetFileName(path)}";
+    }
+
+    public void ApplyStyleToSelection(EditorStyleKind style, string? fontFamily = null, bool? isBold = null, bool? isItalic = null)
+    {
+        PushUndoSnapshot();
+        CurrentStyle = style;
+        if (fontFamily is not null)
+            CurrentFontFamily = fontFamily;
+
+        var range = GetSelectionRange();
+        if (range is var (start, end))
+        {
+            if (style == EditorStyleKind.Text)
+            {
+                // Merge selected tokens into a single space-preserving Text token if all are tokens
+                var slice = ActiveRow.Children.GetRange(start, end - start);
+                if (slice.All(n => n is TokenNode))
+                {
+                    var combined = string.Concat(slice.Cast<TokenNode>().Select(t => t.Text));
+                    ActiveRow.Children.RemoveRange(start, end - start);
+                    ActiveRow.InsertAt(start, new TokenNode(
+                        combined,
+                        TokenKind.Text,
+                        fontFamily ?? CurrentFontFamily,
+                        EditorStyleKind.Text,
+                        CurrentSize,
+                        CurrentFontSizePt,
+                        isBold,
+                        isItalic));
+                    SelectionAnchor = start;
+                    CursorIndex = start + 1;
+                }
+                else
+                {
+                    foreach (var n in slice.OfType<TokenNode>())
+                    {
+                        n.Kind = TokenKind.Text;
+                        n.Style = EditorStyleKind.Text;
+                        if (fontFamily is not null) n.FontFamily = fontFamily;
+                        if (isBold is not null) n.IsBold = isBold;
+                        if (isItalic is not null) n.IsItalic = isItalic;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = start; i < end; i++)
+                {
+                    if (ActiveRow.Children[i] is TokenNode t)
+                    {
+                        t.Style = style;
+                        t.Kind = style switch
+                        {
+                            EditorStyleKind.Function => TokenKind.Function,
+                            EditorStyleKind.GreekSymbol => TokenKind.Symbol,
+                            EditorStyleKind.Variable => TokenKind.Identifier,
+                            _ => t.Kind == TokenKind.Text ? TokenKind.Identifier : t.Kind
+                        };
+                        if (fontFamily is not null) t.FontFamily = fontFamily;
+                        if (isBold is not null) t.IsBold = isBold;
+                        if (isItalic is not null) t.IsItalic = isItalic;
+                    }
+                }
+            }
+
+            SyncCodeFromAst();
+            CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        StatusMessage = $"Style: {style}" + (fontFamily is not null ? $" ({fontFamily})" : string.Empty);
+    }
+
+    public void ApplySizeToSelection(EditorSizeKind size, double? fontSizePt = null)
+    {
+        PushUndoSnapshot();
+        CurrentSize = size;
+        CurrentFontSizePt = fontSizePt;
+
+        if (GetSelectionRange() is var (start, end))
+        {
+            for (int i = start; i < end; i++)
+            {
+                if (ActiveRow.Children[i] is TokenNode t)
+                {
+                    t.Size = size;
+                    t.FontSizePt = fontSizePt;
+                }
+            }
+            SyncCodeFromAst();
+            CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        StatusMessage = fontSizePt is > 0 ? $"Size: {fontSizePt:0.#}pt" : $"Size: {size}";
+    }
+
+    public void AdjustSelectionSize(double deltaPt)
+    {
+        double next = Math.Clamp((CurrentFontSizePt ?? Preferences.FullSizePt) + deltaPt, 6, 96);
+        ApplySizeToSelection(EditorSizeKind.Custom, next);
+    }
+
+    public void ResetSelectionSize() => ApplySizeToSelection(EditorSizeKind.Full, null);
+
+    public void SelectAllInActiveRow()
+    {
+        SelectionAnchor = 0;
+        CursorIndex = ActiveRow.Children.Count;
+        CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void CutSelection()
+    {
+        var range = GetSelectionRange();
+        if (range is not var (start, end)) return;
+        CopySelection();
+        PushUndoSnapshot();
+        ActiveRow.Children.RemoveRange(start, end - start);
+        CursorIndex = start;
+        SelectionAnchor = null;
+        SyncCodeFromAst();
+        CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void CopySelection()
+    {
+        var range = GetSelectionRange();
+        if (range is var (start, end))
+        {
+            var temp = new RowNode();
+            for (int i = start; i < end; i++)
+                temp.AddChild(ActiveRow.Children[i].Clone());
+            ClipboardCopyRequested?.Invoke(this, _engine.ToLatex(temp));
+            StatusMessage = "Copied selection";
+        }
+        else
+        {
+            CopyFormat("omml");
+        }
+    }
+
+    public void PasteText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        PushUndoSnapshot();
+        var row = ActiveRow ?? RootNode;
+        int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+        if (CurrentStyle == EditorStyleKind.Text)
+        {
+            row.InsertAt(idx, new TokenNode(text, TokenKind.Text, CurrentFontFamily, EditorStyleKind.Text, CurrentSize, CurrentFontSizePt));
+            CursorIndex = idx + 1;
+        }
+        else
+        {
+            var parsed = _engine.FromLatex(text);
+            foreach (var c in parsed.Children)
+            {
+                row.InsertAt(idx, c);
+                idx++;
+            }
+            CursorIndex = idx;
+        }
+        SelectionAnchor = null;
+        SyncCodeFromAst();
+        CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void InsertSymbol(string symbol)
+    {
+        PushUndoSnapshot();
+        var row = ActiveRow ?? RootNode;
+        int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+        row.InsertAt(idx, new TokenNode(symbol, TokenKind.Symbol, CurrentFontFamily, CurrentStyle, CurrentSize, CurrentFontSizePt));
+        CursorIndex = idx + 1;
+        SelectionAnchor = null;
+        SyncCodeFromAst();
+        CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private (int Start, int End)? GetSelectionRange()
+    {
+        if (SelectionAnchor is not int anchor || anchor == CursorIndex)
+            return null;
+        int s = Math.Clamp(Math.Min(anchor, CursorIndex), 0, ActiveRow.Children.Count);
+        int e = Math.Clamp(Math.Max(anchor, CursorIndex), 0, ActiveRow.Children.Count);
+        return s < e ? (s, e) : null;
     }
 
     public void ExecuteInsertAction(string actionId)
@@ -746,6 +992,11 @@ public sealed class MainWindowViewModel : ObservableObject
     private static RowNode CreateQuadraticDemo()
     {
         var root = new RowNode();
+        root.AddChild(new TokenNode(
+            "দ্বিঘাত সূত্র: ",
+            TokenKind.Text,
+            fontFamily: "Nirmala UI",
+            style: EditorStyleKind.Text));
         root.AddChild(new TokenNode("x", TokenKind.Identifier));
         root.AddChild(new TokenNode("=", TokenKind.Operator));
 

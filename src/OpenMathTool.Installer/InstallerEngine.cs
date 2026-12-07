@@ -45,13 +45,14 @@ public sealed class InstallerEngine
             var installDir = Path.GetFullPath(options.InstallDirectory);
             var appTargetDir = Path.Combine(installDir, "App");
             var addinTargetDir = Path.Combine(installDir, "WordAddin");
+            var addinX86TargetDir = Path.Combine(addinTargetDir, "x86");
+            var addinX64TargetDir = Path.Combine(addinTargetDir, "x64");
             var appExePath = Path.Combine(appTargetDir, "OpenMathTool.App.exe");
-            var comhostPath = Path.Combine(addinTargetDir, "OpenMathTool.WordAddin.comhost.dll");
 
             Report(5, $"Preparing installation to {installDir}");
 
             using var payload = PayloadLocator.Locate(options.SourceDirectory);
-            if (!options.DryRun && payload.AppDirectory is null && payload.WordAddinDirectory is null)
+            if (!options.DryRun && payload.AppDirectory is null && !payload.HasAnyWordAddin)
             {
                 return new InstallResult(
                     false,
@@ -82,17 +83,73 @@ public sealed class InstallerEngine
                 Report(25, "Warning: OpenMathTool.App payload directory not found; skipping App files.");
             }
 
-            // 2. Copy OpenMathTool.WordAddin (including comhost.dll)
+            // 2. Copy OpenMathTool.WordAddin (x86, x64, and/or flat fallback including comhost.dll)
             Report(45, "Installing OpenMathTool.WordAddin...");
+            bool hasX86 = false;
+            bool hasX64 = false;
+
+            if (payload.WordAddinX86Directory is not null && Directory.Exists(payload.WordAddinX86Directory))
+            {
+                var (count, bytes) = CopyDirectory(payload.WordAddinX86Directory, addinX86TargetDir, options.DryRun, log);
+                filesCopied += count;
+                totalBytes += bytes;
+                hasX86 = true;
+            }
+
+            if (payload.WordAddinX64Directory is not null && Directory.Exists(payload.WordAddinX64Directory))
+            {
+                var (count, bytes) = CopyDirectory(payload.WordAddinX64Directory, addinX64TargetDir, options.DryRun, log);
+                filesCopied += count;
+                totalBytes += bytes;
+                hasX64 = true;
+            }
+
             if (payload.WordAddinDirectory is not null && Directory.Exists(payload.WordAddinDirectory))
             {
-                var (count, bytes) = CopyDirectory(payload.WordAddinDirectory, addinTargetDir, options.DryRun, log);
+                var (count, bytes) = CopyDirectory(
+                    payload.WordAddinDirectory,
+                    addinTargetDir,
+                    options.DryRun,
+                    log,
+                    excludeSubdirs: ["x86", "x64"]);
                 filesCopied += count;
                 totalBytes += bytes;
             }
-            else
+
+            if (!hasX86 && !hasX64 && payload.WordAddinDirectory is null)
             {
                 Report(50, "Warning: OpenMathTool.WordAddin payload directory not found; skipping WordAddin files.");
+            }
+
+            var flatComhostPath = Path.Combine(addinTargetDir, "OpenMathTool.WordAddin.comhost.dll");
+            var x64ComhostPath = hasX64
+                ? Path.Combine(addinX64TargetDir, "OpenMathTool.WordAddin.comhost.dll")
+                : flatComhostPath;
+            var x86ComhostPath = hasX86
+                ? Path.Combine(addinX86TargetDir, "OpenMathTool.WordAddin.comhost.dll")
+                : flatComhostPath;
+
+            // 2b. Install OpenMathTool.dotm into Word STARTUP folder (works on Word 2007-365 32/64-bit)
+            if (payload.WordTemplatePath is not null && File.Exists(payload.WordTemplatePath))
+            {
+                Report(55, "Installing OpenMathTool.dotm Word Startup Template...");
+                var wordStartupDir = GetWordStartupDirectory();
+                var startupDotmPath = Path.Combine(wordStartupDir, "OpenMathTool.dotm");
+                var backupTemplateDir = Path.Combine(installDir, "WordTemplate");
+                var backupDotmPath = Path.Combine(backupTemplateDir, "OpenMathTool.dotm");
+
+                if (!options.DryRun)
+                {
+                    Directory.CreateDirectory(wordStartupDir);
+                    File.Copy(payload.WordTemplatePath, startupDotmPath, overwrite: true);
+                    Directory.CreateDirectory(backupTemplateDir);
+                    File.Copy(payload.WordTemplatePath, backupDotmPath, overwrite: true);
+                }
+
+                var dotmBytes = new FileInfo(payload.WordTemplatePath).Length;
+                filesCopied += 2;
+                totalBytes += dotmBytes * 2;
+                log.Add($"Installed Word Startup Template -> {startupDotmPath}");
             }
 
             // 3. Copy Uninstaller / Setup executable into installDir
@@ -103,9 +160,9 @@ public sealed class InstallerEngine
 
             var estimatedSizeKb = Math.Max(1, (int)(totalBytes / 1024));
 
-            // 4. Register Word COM Add-in in HKCU (pure Microsoft.Win32.Registry, zero regasm/PowerShell)
-            Report(75, $"Registering Word COM Add-in ({options.AddinGuid})...");
-            RegisterComAddin(options.AddinGuid, comhostPath);
+            // 4. Register Word COM Add-in in HKCU for BOTH 64-bit and 32-bit Word (pure Microsoft.Win32.Registry, zero regasm/PowerShell)
+            Report(75, $"Registering Word COM Add-in ({options.AddinGuid}) for x64 and x86...");
+            RegisterComAddin(options.AddinGuid, x64ComhostPath, x86ComhostPath);
 
             // 5. Create Start Menu shortcut via COM IShellLinkW
             Report(88, $"Creating Start Menu shortcut at {options.ShortcutPath}...");
@@ -147,9 +204,10 @@ public sealed class InstallerEngine
             var installDir = Path.GetFullPath(options.InstallDirectory);
             Report(15, $"Uninstalling OpenMathTool from {installDir}...");
 
-            // 1. Remove Word COM Add-in & CLSID registry keys
+            // 1. Remove Word COM Add-in & CLSID registry keys (both 64-bit and 32-bit views)
             Report(35, "Removing COM Add-in and Word Add-in registry keys...");
-            _registry.DeleteSubKeyTree($@"Software\Classes\CLSID\{options.AddinGuid}");
+            _registry.DeleteSubKeyTree($@"Software\Classes\CLSID\{options.AddinGuid}", Microsoft.Win32.RegistryView.Registry64);
+            _registry.DeleteSubKeyTree($@"Software\Classes\CLSID\{options.AddinGuid}", Microsoft.Win32.RegistryView.Registry32);
             _registry.DeleteSubKeyTree(@"Software\Classes\OpenMathTool.WordAddin");
             _registry.DeleteSubKeyTree(@"Software\Microsoft\Office\Word\Addins\OpenMathTool.WordAddin");
 
@@ -157,9 +215,20 @@ public sealed class InstallerEngine
             Report(55, "Removing Windows Uninstall registry entry...");
             _registry.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool");
 
-            // 3. Remove Start Menu shortcut
+            // 3. Remove Start Menu shortcut and Word STARTUP template
             Report(70, $"Removing Start Menu shortcut {options.ShortcutPath}...");
             _shortcut.DeleteShortcut(options.ShortcutPath);
+
+            var startupDotmPath = Path.Combine(GetWordStartupDirectory(), "OpenMathTool.dotm");
+            if (!options.DryRun && File.Exists(startupDotmPath))
+            {
+                try
+                {
+                    File.Delete(startupDotmPath);
+                    log.Add($"Removed Word Startup Template {startupDotmPath}");
+                }
+                catch { }
+            }
 
             // 4. Remove installation directory (with cmd.exe self-delete fallback if running from inside installDir)
             Report(85, $"Removing installation directory {installDir}...");
@@ -193,11 +262,23 @@ public sealed class InstallerEngine
         }
     }
 
-    private void RegisterComAddin(string addinGuid, string comhostPath)
+    private static string GetWordStartupDirectory()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(appData, "Microsoft", "Word", "STARTUP");
+    }
+
+    private void RegisterComAddin(string addinGuid, string x64ComhostPath, string x86ComhostPath)
     {
         var inprocKey = $@"Software\Classes\CLSID\{addinGuid}\InprocServer32";
-        _registry.SetStringValue(inprocKey, null, comhostPath);
-        _registry.SetStringValue(inprocKey, "ThreadingModel", "Both");
+
+        // 64-bit Word view: HKCU\Software\Classes\CLSID\{GUID}\InprocServer32
+        _registry.SetStringValue(inprocKey, null, x64ComhostPath, Microsoft.Win32.RegistryView.Registry64);
+        _registry.SetStringValue(inprocKey, "ThreadingModel", "Both", Microsoft.Win32.RegistryView.Registry64);
+
+        // 32-bit Word (e.g. Word 2007 x86 on 64-bit Windows): HKCU\Software\Classes\WOW6432Node\CLSID\{GUID}\InprocServer32
+        _registry.SetStringValue(inprocKey, null, x86ComhostPath, Microsoft.Win32.RegistryView.Registry32);
+        _registry.SetStringValue(inprocKey, "ThreadingModel", "Both", Microsoft.Win32.RegistryView.Registry32);
 
         var progIdKey = @"Software\Classes\OpenMathTool.WordAddin\CLSID";
         _registry.SetStringValue(progIdKey, null, addinGuid);
@@ -226,7 +307,12 @@ public sealed class InstallerEngine
         _registry.SetDwordValue(uninstallKey, "NoRepair", 1);
     }
 
-    private static (int Count, long Bytes) CopyDirectory(string sourceDir, string targetDir, bool dryRun, List<string> log)
+    private static (int Count, long Bytes) CopyDirectory(
+        string sourceDir,
+        string targetDir,
+        bool dryRun,
+        List<string> log,
+        string[]? excludeSubdirs = null)
     {
         int count = 0;
         long bytes = 0;
@@ -234,6 +320,13 @@ public sealed class InstallerEngine
         foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
         {
             var rel = Path.GetRelativePath(sourceDir, file);
+            if (excludeSubdirs is { Length: > 0 })
+            {
+                var firstSegment = rel.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], 2)[0];
+                if (excludeSubdirs.Any(ex => string.Equals(firstSegment, ex, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+            }
+
             var dest = Path.Combine(targetDir, rel);
             var info = new FileInfo(file);
             bytes += info.Length;

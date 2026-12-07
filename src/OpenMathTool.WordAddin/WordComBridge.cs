@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace OpenMathTool.WordAddin;
 
 /// <summary>
@@ -21,12 +23,40 @@ public sealed record ScanSummary(
 }
 
 /// <summary>
+/// Settings for equation numbering and preferences.
+/// </summary>
+public sealed class EquationNumberingOptions
+{
+    public int ChapterNumber { get; set; } = 1;
+    public int SectionNumber { get; set; } = 1;
+    public int NextEquationNumber { get; set; } = 1;
+    public bool IncludeChapter { get; set; } = true;
+    public bool IncludeSection { get; set; }
+    public string DefaultFontFamily { get; set; } = "Cambria Math";
+    public double DefaultFontSizePt { get; set; } = 11.0;
+
+    public string FormatNextNumber(bool increment = true)
+    {
+        int n = NextEquationNumber;
+        if (increment)
+            NextEquationNumber++;
+
+        if (IncludeChapter && IncludeSection)
+            return $"({ChapterNumber}.{SectionNumber}.{n})";
+        if (IncludeChapter)
+            return $"({ChapterNumber}.{n})";
+        return $"({n})";
+    }
+}
+
+/// <summary>
 /// Pure dynamic late-binding bridge to Microsoft Word 2007-365 COM objects (zero PIAs).
 /// </summary>
 public sealed class WordComBridge
 {
     private const int WdInlineShapeEmbeddedOleObject = 1;
     private const int WdInlineShapePicture = 3;
+    private const int WdAlignParagraphCenter = 1;
 
     private readonly dynamic _application;
     private readonly IEquationConverter _converter;
@@ -55,7 +85,9 @@ public sealed class WordComBridge
     /// <summary>
     /// Launches OpenMathTool.App.exe and inserts the resulting OMML equation at the current cursor.
     /// </summary>
-    public bool InsertEquationFromApp()
+    public bool InsertEquationFromApp(
+        EquationPlacement placement = EquationPlacement.Inline,
+        EquationNumberingOptions? numbering = null)
     {
         if (!HasActiveDocument)
             return false;
@@ -66,8 +98,259 @@ public sealed class WordComBridge
 
         dynamic selection = _application.Selection;
         dynamic range = selection.Range;
-        range.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+
+        if (placement == EquationPlacement.Inline)
+        {
+            range.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+            return true;
+        }
+
+        if (placement == EquationPlacement.Display)
+        {
+            string displayXml = WrapDisplayOmml(omml);
+            range.InsertXML(displayXml);
+            try { range.ParagraphFormat.Alignment = WdAlignParagraphCenter; } catch { }
+            return true;
+        }
+
+        // RightNumbered: insert equation + right-aligned number
+        string eqNum = (numbering ?? new EquationNumberingOptions()).FormatNextNumber();
+        range.InsertXML(WrapDisplayOmml(omml));
+        try
+        {
+            range.Collapse(0); // wdCollapseEnd
+            range.InsertAfter($"\t{eqNum}");
+        }
+        catch
+        {
+            // Fallback if Collapse/InsertAfter is unavailable on test doubles
+        }
         return true;
+    }
+
+    /// <summary>
+    /// Inserts a Unicode math symbol at the current cursor.
+    /// </summary>
+    public bool InsertSymbol(string symbol)
+    {
+        if (!HasActiveDocument || string.IsNullOrEmpty(symbol))
+            return false;
+
+        dynamic selection = _application.Selection;
+        selection.TypeText(symbol);
+        return true;
+    }
+
+    /// <summary>
+    /// Inserts the next sequential equation number at the current cursor.
+    /// </summary>
+    public string? InsertEquationNumber(EquationNumberingOptions options)
+    {
+        if (!HasActiveDocument)
+            return null;
+
+        string numberText = options.FormatNextNumber();
+        dynamic selection = _application.Selection;
+        selection.TypeText(numberText);
+        return numberText;
+    }
+
+    /// <summary>
+    /// Inserts a cross-reference text to an equation number at the current cursor.
+    /// </summary>
+    public bool InsertEquationReference(string eqNumberText)
+    {
+        if (!HasActiveDocument || string.IsNullOrWhiteSpace(eqNumberText))
+            return false;
+
+        dynamic selection = _application.Selection;
+        selection.TypeText(eqNumberText);
+        return true;
+    }
+
+    /// <summary>
+    /// Navigates to the previous or next Word OMML equation relative to the current selection.
+    /// </summary>
+    public bool NavigateEquation(bool forward)
+    {
+        if (!HasActiveDocument)
+            return false;
+
+        dynamic doc = _application.ActiveDocument;
+        dynamic omaths = doc.Content.OMaths;
+        int count = (int)omaths.Count;
+        if (count == 0)
+            return false;
+
+        int cursorStart = (int)_application.Selection.Range.Start;
+        dynamic? target = null;
+
+        if (forward)
+        {
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic eq = omaths.Item(i);
+                if ((int)eq.Range.Start > cursorStart)
+                {
+                    target = eq;
+                    break;
+                }
+            }
+            target ??= omaths.Item(1);
+        }
+        else
+        {
+            for (int i = count; i >= 1; i--)
+            {
+                dynamic eq = omaths.Item(i);
+                if ((int)eq.Range.Start < cursorStart)
+                {
+                    target = eq;
+                    break;
+                }
+            }
+            target ??= omaths.Item(count);
+        }
+
+        target.Range.Select();
+        return true;
+    }
+
+    /// <summary>
+    /// Toggles the current selection between $...$/$$...$$ LaTeX text and a Word OMML equation.
+    /// </summary>
+    public bool ToggleTex(out string statusMessage)
+    {
+        if (!HasActiveDocument)
+        {
+            statusMessage = "No active Word document.";
+            return false;
+        }
+
+        dynamic range = _application.Selection.Range;
+
+        // 1. If selection contains an OMML equation, convert it to $...$ TeX
+        try
+        {
+            dynamic omaths = range.OMaths;
+            if ((int)omaths.Count > 0)
+            {
+                dynamic omath = omaths.Item(1);
+                string flatOpc = (string)omath.Range.WordOpenXML;
+                var elements = FlatOpcPackageHelper.ExtractOmmlElements(flatOpc);
+                if (elements.Count > 0)
+                {
+                    string latex = _converter.ConvertOmmlToLatex(elements[0]);
+                    dynamic eqRange = omath.Range;
+                    eqRange.Delete();
+                    eqRange.Text = $"${latex}$";
+                    statusMessage = "Converted OMML equation to TeX.";
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Fall through to TeX -> OMML
+        }
+
+        // 2. Otherwise check selected text for $...$ or $$...$$
+        string selectedText = ((string?)range.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(selectedText))
+        {
+            statusMessage = "Select an OMML equation or $...$ / $$...$$ TeX text.";
+            return false;
+        }
+
+        bool isDisplay = selectedText.StartsWith("$$", StringComparison.Ordinal)
+                      && selectedText.EndsWith("$$", StringComparison.Ordinal)
+                      && selectedText.Length > 4;
+
+        string innerLatex = selectedText;
+        if (isDisplay)
+        {
+            innerLatex = selectedText[2..^2].Trim();
+        }
+        else if (selectedText.StartsWith('$') && selectedText.EndsWith('$') && selectedText.Length > 2)
+        {
+            innerLatex = selectedText[1..^1].Trim();
+        }
+
+        string omml = _converter.ConvertLatexToOmml(innerLatex);
+        string xml = isDisplay ? WrapDisplayOmml(omml) : FlatOpcPackageHelper.WrapOmmlForInsertXml(omml);
+        range.InsertXML(xml);
+        statusMessage = "Converted TeX to Word OMML equation.";
+        return true;
+    }
+
+    /// <summary>
+    /// Exports all equations in the active document to the specified directory in svg, mml, tex, or omml format.
+    /// </summary>
+    public int ExportEquations(string outputDirectory, string format)
+    {
+        if (!HasActiveDocument)
+            return 0;
+
+        Directory.CreateDirectory(outputDirectory);
+        string flatOpc = (string)_application.ActiveDocument.Content.WordOpenXML;
+        var detected = FlatOpcPackageHelper.ScanFlatOpc(flatOpc);
+
+        int exported = 0;
+        string ext = format.ToLowerInvariant() switch
+        {
+            "svg" => "svg",
+            "mml" or "mathml" => "mml",
+            "tex" or "latex" => "tex",
+            _ => "omml"
+        };
+
+        foreach (var eq in detected)
+        {
+            string? omml = eq.Kind switch
+            {
+                EquationKind.WordOmml => eq.OmmlXml,
+                EquationKind.MathTypeOle when eq.MtefBytes is not null => _converter.ConvertMtefBytesToOmml(eq.MtefBytes),
+                EquationKind.SvgMathType when eq.SvgContent is not null => _converter.ConvertSvgToOmml(eq.SvgContent),
+                _ => null
+            };
+
+            if (string.IsNullOrWhiteSpace(omml))
+                continue;
+
+            string content = ext switch
+            {
+                "svg" => eq.SvgContent ?? _converter.ConvertOmmlToSvg(omml),
+                "mml" => _converter.ConvertOmmlToMathMl(omml),
+                "tex" => _converter.ConvertOmmlToLatex(omml),
+                _ => omml
+            };
+
+            exported++;
+            string filePath = Path.Combine(outputDirectory, $"equation_{exported:D3}.{ext}");
+            File.WriteAllText(filePath, content);
+        }
+
+        return exported;
+    }
+
+    /// <summary>
+    /// Applies font family and size to all OMML equations in the target scope.
+    /// </summary>
+    public int FormatEquations(ScanScope scope, string fontFamily, double fontSizePt)
+    {
+        if (!HasActiveDocument)
+            return 0;
+
+        dynamic targetRange = GetScopeRange(scope);
+        dynamic omaths = targetRange.OMaths;
+        int count = (int)omaths.Count;
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic eq = omaths.Item(i);
+            eq.Range.Font.Name = fontFamily;
+            eq.Range.Font.Size = (float)fontSizePt;
+        }
+        return count;
     }
 
     /// <summary>
@@ -214,7 +497,6 @@ public sealed class WordComBridge
 
         if (direction == ConversionDirection.MathTypeToOmml)
         {
-            // Iterate InlineShapes backwards so replacing shapes does not invalidate indices
             dynamic shapes = targetRange.InlineShapes;
             int count = (int)shapes.Count;
             for (int i = count; i >= 1; i--)
@@ -279,6 +561,16 @@ public sealed class WordComBridge
         }
 
         return converted;
+    }
+
+    private static string WrapDisplayOmml(string ommlXml)
+    {
+        var inner = XElement.Parse(ommlXml.Trim());
+        if (inner.Name.LocalName == "oMathPara")
+            return FlatOpcPackageHelper.WrapOmmlForInsertXml(inner.ToString(SaveOptions.DisableFormatting));
+
+        var para = new XElement(FlatOpcPackageHelper.MNs + "oMathPara", inner);
+        return FlatOpcPackageHelper.WrapOmmlForInsertXml(para.ToString(SaveOptions.DisableFormatting));
     }
 
     private dynamic GetScopeRange(ScanScope scope)

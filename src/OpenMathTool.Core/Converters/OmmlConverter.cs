@@ -109,11 +109,11 @@ public static class OmmlConverter
 
         MathAccentNode acc => CreateAccent(acc),
 
-        MathIdentifierNode id => CreateRun(id.Text, id.Variant, isPlainText: false),
+        MathIdentifierNode id => CreateRun(id.Text, id.Variant, isPlainText: false, id.FontFamily, id.FontSizePt),
 
-        MathNumberNode num => CreateRun(num.Text, MathVariant.Normal, isPlainText: false),
+        MathNumberNode num => CreateRun(num.Text, MathVariant.Normal, isPlainText: false, num.FontFamily, num.FontSizePt),
 
-        MathOperatorNode op => CreateRun(op.Text, MathVariant.Normal, isPlainText: false),
+        MathOperatorNode op => CreateRun(op.Text, MathVariant.Normal, isPlainText: false, op.FontFamily, op.FontSizePt),
 
         MathTextNode txt => CreateTextRun(txt),
 
@@ -292,7 +292,12 @@ public static class OmmlConverter
             MakeSlot("e", acc.Base));
     }
 
-    private static XElement CreateRun(string text, MathVariant variant, bool isPlainText)
+    private static XElement CreateRun(
+        string text,
+        MathVariant variant,
+        bool isPlainText,
+        string? fontFamily = null,
+        double? fontSizePt = null)
     {
         var r = new XElement(MathNs + "r");
         var rPr = new XElement(MathNs + "rPr");
@@ -302,8 +307,10 @@ public static class OmmlConverter
         var sty = variant switch
         {
             MathVariant.Normal when !isPlainText => "p",
+            MathVariant.Normal when isPlainText => "p",
             MathVariant.Bold => "b",
             MathVariant.BoldItalic => "bi",
+            MathVariant.Italic when isPlainText => "i",
             _ => null
         };
         if (sty is not null)
@@ -312,7 +319,30 @@ public static class OmmlConverter
         if (rPr.HasElements)
             r.Add(rPr);
 
-        r.Add(new XElement(MathNs + "t", text));
+        if (!string.IsNullOrWhiteSpace(fontFamily) || fontSizePt.HasValue)
+        {
+            var wRPr = new XElement(WordNs + "rPr");
+            if (!string.IsNullOrWhiteSpace(fontFamily))
+            {
+                wRPr.Add(new XElement(WordNs + "rFonts",
+                    new XAttribute(WordNs + "ascii", fontFamily),
+                    new XAttribute(WordNs + "hAnsi", fontFamily),
+                    new XAttribute(WordNs + "cs", fontFamily)));
+            }
+            if (fontSizePt.HasValue)
+            {
+                string halfPts = ((int)Math.Round(fontSizePt.Value * 2)).ToString();
+                wRPr.Add(new XElement(WordNs + "sz", new XAttribute(WordNs + "val", halfPts)));
+                wRPr.Add(new XElement(WordNs + "szCs", new XAttribute(WordNs + "val", halfPts)));
+            }
+            r.Add(wRPr);
+        }
+
+        var t = new XElement(MathNs + "t", text);
+        if (isPlainText || (text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]) || text.Contains("  ", StringComparison.Ordinal))))
+            t.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+
+        r.Add(t);
         return r;
     }
 
@@ -325,7 +355,7 @@ public static class OmmlConverter
             (false, true) => MathVariant.Italic,
             _ => MathVariant.Normal
         };
-        return CreateRun(txt.Text, variant, isPlainText: true);
+        return CreateRun(txt.Text, variant, isPlainText: true, txt.FontFamily, txt.FontSizePt);
     }
 
     private static string SpaceToChars(SpaceKind kind) => kind switch
@@ -505,10 +535,23 @@ public static class OmmlConverter
     private static MathNode ParseRun(XElement el)
     {
         var text = string.Concat(el.Elements().Where(c => c.Name.LocalName == "t").Select(t => t.Value));
-        var rPr = el.Elements().FirstOrDefault(c => c.Name.LocalName == "rPr");
-        var isNor = rPr?.Elements().Any(c => c.Name.LocalName == "nor") == true;
-        var sty = rPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "sty")
+        var mRPr = el.Elements().FirstOrDefault(c => c.Name == MathNs + "rPr")
+                   ?? el.Elements().FirstOrDefault(c => c.Name.LocalName == "rPr" && c.Name.Namespace != WordNs);
+        var isNor = mRPr?.Elements().Any(c => c.Name.LocalName == "nor") == true;
+        var sty = mRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "sty")
             ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
+
+        var wRPr = el.Elements().FirstOrDefault(c => c.Name == WordNs + "rPr");
+        var rFonts = wRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "rFonts");
+        string? fontFamily = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "cs")?.Value
+                          ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "ascii")?.Value
+                          ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "hAnsi")?.Value;
+
+        double? fontSizePt = null;
+        var szVal = wRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "sz")
+            ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
+        if (double.TryParse(szVal, out double halfPts) && halfPts > 0)
+            fontSizePt = halfPts / 2.0;
 
         var variant = sty switch
         {
@@ -519,15 +562,15 @@ public static class OmmlConverter
         };
 
         if (isNor)
-            return new MathTextNode(text, sty is "b" or "bi", sty is "i" or "bi");
+            return new MathTextNode(text, sty is "b" or "bi", sty is "i" or "bi", FontFamily: fontFamily, FontSizePt: fontSizePt);
 
         if (text.Length > 0 && text.All(c => char.IsDigit(c) || c == '.'))
-            return new MathNumberNode(text);
+            return new MathNumberNode(text, FontFamily: fontFamily, FontSizePt: fontSizePt);
 
         if (KnownOperators.Contains(text))
-            return new MathOperatorNode(text);
+            return new MathOperatorNode(text, FontFamily: fontFamily, FontSizePt: fontSizePt);
 
-        return new MathIdentifierNode(text, variant);
+        return new MathIdentifierNode(text, variant, FontFamily: fontFamily, FontSizePt: fontSizePt);
     }
 
     private static string? GetPrVal(XElement el, string prName, string propName)

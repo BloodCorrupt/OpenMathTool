@@ -88,6 +88,41 @@ public sealed class WordComBridgeTests
         Assert.Single(app.ActiveDocument.Content.OMaths.Items[0].Range.InlineShapes.AddedPictures);
     }
 
+    [Fact]
+    public void ToggleTex_ConvertsDollarLatexToOmml_AndBack()
+    {
+        string emptyDoc = BuildFlatOpc(includeOmml: false, includeOle: false, mtefPayload: [], includeSvg: false);
+        var app = new FakeWordApp(emptyDoc, emptyDoc);
+        app.Selection.Range.Text = "$x^2 + 1$";
+
+        var converter = new StubConverter();
+        var bridge = new WordComBridge(app, converter);
+
+        bool ok = bridge.ToggleTex(out string msg);
+        Assert.True(ok);
+        Assert.Contains("TeX to Word OMML", msg);
+        Assert.NotNull(app.Selection.Range.LastInsertedXml);
+    }
+
+    [Fact]
+    public void EquationNumberingOptions_FormatsAndIncrements()
+    {
+        var opts = new EquationNumberingOptions { ChapterNumber = 2, IncludeChapter = true, NextEquationNumber = 1 };
+        Assert.Equal("(2.1)", opts.FormatNextNumber());
+        Assert.Equal("(2.2)", opts.FormatNextNumber());
+
+        opts.IncludeSection = true;
+        opts.SectionNumber = 3;
+        Assert.Equal("(2.3.3)", opts.FormatNextNumber());
+    }
+
+    [Fact]
+    public void RibbonImageProvider_ReturnsPictureDisp_ForRibbonIds()
+    {
+        object? pic = RibbonImageProvider.GetPictureDispForControl("InsertInlineBtn");
+        Assert.NotNull(pic);
+    }
+
     private static string BuildFlatOpc(bool includeOmml, bool includeOle, byte[] mtefPayload, bool includeSvg)
     {
         var sb = new StringBuilder();
@@ -149,6 +184,9 @@ public sealed class WordComBridgeTests
         }
 
         public byte[] ConvertOmmlToMtefBytes(string ommlXml) => [0x1C, 0x00];
+        public string ConvertLatexToOmml(string latex) => SampleOmml;
+        public string ConvertOmmlToLatex(string ommlXml) => "a+b";
+        public string ConvertOmmlToMathMl(string ommlXml) => "<math><mi>a</mi><mo>+</mo><mi>b</mi></math>";
     }
 
     public sealed class FakeWordApp
@@ -185,6 +223,7 @@ public sealed class WordComBridgeTests
         public FakeOMaths OMaths { get; } = new();
         public FakeInlineShapes InlineShapes { get; } = new();
         public string? LastInsertedXml { get; private set; }
+        public string? Text { get; set; }
         public bool Deleted { get; private set; }
 
         public void InsertXML(string xml) => LastInsertedXml = xml;

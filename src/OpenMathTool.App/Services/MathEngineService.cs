@@ -61,6 +61,13 @@ public sealed class MathEngineService : IMathEngineService
             return FromMtef(File.ReadAllBytes(path));
 
         var content = File.ReadAllText(path, Encoding.UTF8);
+        if (ext == ".xml" && (content.Contains("oMath", StringComparison.Ordinal) || content.Contains("pkg:package", StringComparison.Ordinal)))
+        {
+            var detected = TryLoadWordOpenXml(content);
+            if (detected is not null)
+                return detected;
+        }
+
         return ext switch
         {
             ".mml" or ".mathml" => FromMathMl(content),
@@ -72,6 +79,39 @@ public sealed class MathEngineService : IMathEngineService
             ".omtx" => LoadOmtx(content),
             _ => FromLatex(content)
         };
+    }
+
+    private RowNode? TryLoadWordOpenXml(string xml)
+    {
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            var omath = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "oMath");
+            if (omath is not null)
+                return FromOmml(omath.ToString(SaveOptions.None));
+
+            // Check for embedded MathType OLE binaryData in WordOpenXML FlatOPC
+            foreach (var bin in doc.Descendants().Where(e => e.Name.LocalName == "binaryData"))
+            {
+                var partName = bin.Parent?.Attributes().FirstOrDefault(a => a.Name.LocalName == "name")?.Value ?? string.Empty;
+                if (partName.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                {
+                    var raw = Convert.FromBase64String(bin.Value);
+                    var mtef = OpenMathTool.Core.Mtef.OleCompoundFileReader.IsOleCompoundFile(raw)
+                        ? OpenMathTool.Core.Mtef.OleCompoundFileReader.TryExtractEquationNative(raw)
+                        : raw;
+                    if (mtef is not null)
+                        return FromMtef(mtef);
+                }
+                else if (partName.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                {
+                    var svg = Encoding.UTF8.GetString(Convert.FromBase64String(bin.Value));
+                    return FromSvg(svg);
+                }
+            }
+        }
+        catch { }
+        return null;
     }
 
     public void SaveFile(string path, RowNode root, string? formatOverride = null)
@@ -86,13 +126,15 @@ public sealed class MathEngineService : IMathEngineService
         var content = format switch
         {
             "omml" => ToOmml(root),
+            "wordxml" => WordCliRunner.WrapOmmlInWordDocument(XElement.Parse(ToOmml(root))),
+            "wordxml-display" => WordCliRunner.WrapOmmlInWordDocument(XElement.Parse(ToOmml(root)), isDisplay: true),
             "mml" or "mathml" => ToMathMl(root),
             "svg" => ToSvg(root),
             "tex" or "latex" => ToLatex(root),
             "omtx" => SaveOmtx(root),
             _ => ToOmml(root)
         };
-        File.WriteAllText(path, content, Encoding.UTF8);
+        File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     private RowNode LoadOmtx(string content)
@@ -126,12 +168,12 @@ public sealed class MathEngineService : IMathEngineService
         RowNode r => new MathRowNode(r.Children.Select(ToCoreNode).ToArray()),
         TokenNode t => t.Kind switch
         {
-            TokenKind.Number => new MathNumberNode(t.Text),
-            TokenKind.Operator => new MathOperatorNode(t.Text),
-            TokenKind.Text => new MathTextNode(t.Text),
-            TokenKind.Function => new MathIdentifierNode(t.Text, MathVariant.Normal),
-            TokenKind.Symbol => new MathOperatorNode(t.Text),
-            _ => new MathIdentifierNode(t.Text, MathVariant.Italic)
+            TokenKind.Number => new MathNumberNode(t.Text, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt),
+            TokenKind.Operator => new MathOperatorNode(t.Text, OperatorForm.Infix, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt),
+            TokenKind.Text => new MathTextNode(t.Text, t.IsBold ?? false, t.IsItalic ?? false, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt),
+            TokenKind.Function => new MathIdentifierNode(t.Text, MathVariant.Normal, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt),
+            TokenKind.Symbol => new MathOperatorNode(t.Text, OperatorForm.Infix, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt),
+            _ => new MathIdentifierNode(t.Text, MathVariant.Italic, t.FontFamily, MapStyle(t.Style), MapSize(t.Size), t.FontSizePt)
         },
         FractionNode f => new MathFractionNode(ToCoreNode(f.Numerator), ToCoreNode(f.Denominator), f.IsBevelled),
         RadicalNode rad => new MathRadicalNode(ToCoreNode(rad.Radicand), rad.Index is not null ? ToCoreNode(rad.Index) : null),
@@ -208,10 +250,10 @@ public sealed class MathEngineService : IMathEngineService
     private static EditorMathNode ToEditorNode(MathNode node) => node switch
     {
         MathRowNode r => ToEditorRow(r),
-        MathIdentifierNode id => new TokenNode(id.Text, id.Variant == MathVariant.Normal ? TokenKind.Function : TokenKind.Identifier),
-        MathNumberNode num => new TokenNode(num.Text, TokenKind.Number),
-        MathOperatorNode op => new TokenNode(op.Text, TokenKind.Operator),
-        MathTextNode txt => new TokenNode(txt.Text, TokenKind.Text),
+        MathIdentifierNode id => new TokenNode(id.Text, id.Variant == MathVariant.Normal ? TokenKind.Function : TokenKind.Identifier, id.FontFamily, MapEditorStyle(id.Style ?? MathStyleKind.Math), MapEditorSize(id.Size), id.FontSizePt),
+        MathNumberNode num => new TokenNode(num.Text, TokenKind.Number, num.FontFamily, MapEditorStyle(num.Style ?? MathStyleKind.Math), MapEditorSize(num.Size), num.FontSizePt),
+        MathOperatorNode op => new TokenNode(op.Text, TokenKind.Operator, op.FontFamily, MapEditorStyle(op.Style ?? MathStyleKind.Math), MapEditorSize(op.Size), op.FontSizePt),
+        MathTextNode txt => new TokenNode(txt.Text, TokenKind.Text, txt.FontFamily, MapEditorStyle(txt.Style), MapEditorSize(txt.Size), txt.FontSizePt, txt.IsBold, txt.IsItalic),
         MathSpaceNode => new TokenNode(" ", TokenKind.Text),
         MathFractionNode f => CreateFraction(f),
         MathRadicalNode rad => CreateRadical(rad),
@@ -299,6 +341,56 @@ public sealed class MathEngineService : IMathEngineService
         CopyInto(ToEditorNode(acc.Base), node.Base);
         return node;
     }
+
+    private static MathStyleKind MapStyle(EditorStyleKind s) => s switch
+    {
+        EditorStyleKind.Math => MathStyleKind.Math,
+        EditorStyleKind.Text => MathStyleKind.Text,
+        EditorStyleKind.Function => MathStyleKind.Function,
+        EditorStyleKind.Variable => MathStyleKind.Variable,
+        EditorStyleKind.GreekSymbol => MathStyleKind.GreekSymbol,
+        EditorStyleKind.VectorMatrix => MathStyleKind.VectorMatrix,
+        EditorStyleKind.User1 => MathStyleKind.User1,
+        EditorStyleKind.User2 => MathStyleKind.User2,
+        _ => MathStyleKind.Other
+    };
+
+    private static EditorStyleKind MapEditorStyle(MathStyleKind s) => s switch
+    {
+        MathStyleKind.Math => EditorStyleKind.Math,
+        MathStyleKind.Text => EditorStyleKind.Text,
+        MathStyleKind.Function => EditorStyleKind.Function,
+        MathStyleKind.Variable => EditorStyleKind.Variable,
+        MathStyleKind.GreekSymbol => EditorStyleKind.GreekSymbol,
+        MathStyleKind.VectorMatrix => EditorStyleKind.VectorMatrix,
+        MathStyleKind.User1 => EditorStyleKind.User1,
+        MathStyleKind.User2 => EditorStyleKind.User2,
+        _ => EditorStyleKind.Other
+    };
+
+    private static MathSizeKind MapSize(EditorSizeKind s) => s switch
+    {
+        EditorSizeKind.Full => MathSizeKind.Full,
+        EditorSizeKind.Subscript => MathSizeKind.Subscript,
+        EditorSizeKind.SubSubscript => MathSizeKind.SubSubscript,
+        EditorSizeKind.Symbol => MathSizeKind.Symbol,
+        EditorSizeKind.SubSymbol => MathSizeKind.SubSymbol,
+        EditorSizeKind.User1 => MathSizeKind.User1,
+        EditorSizeKind.User2 => MathSizeKind.User2,
+        _ => MathSizeKind.Custom
+    };
+
+    private static EditorSizeKind MapEditorSize(MathSizeKind s) => s switch
+    {
+        MathSizeKind.Full => EditorSizeKind.Full,
+        MathSizeKind.Subscript => EditorSizeKind.Subscript,
+        MathSizeKind.SubSubscript => EditorSizeKind.SubSubscript,
+        MathSizeKind.Symbol => EditorSizeKind.Symbol,
+        MathSizeKind.SubSymbol => EditorSizeKind.SubSymbol,
+        MathSizeKind.User1 => EditorSizeKind.User1,
+        MathSizeKind.User2 => EditorSizeKind.User2,
+        _ => EditorSizeKind.Custom
+    };
 
     private static void CopyInto(EditorMathNode source, RowNode target)
     {

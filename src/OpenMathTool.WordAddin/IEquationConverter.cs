@@ -10,6 +10,16 @@ public enum ConversionDirection
 }
 
 /// <summary>
+/// Placement mode when inserting an equation into Word.
+/// </summary>
+public enum EquationPlacement
+{
+    Inline,
+    Display,
+    RightNumbered
+}
+
+/// <summary>
 /// Abstraction over equation format conversions (backed by OpenMathTool.Core).
 /// </summary>
 public interface IEquationConverter
@@ -18,4 +28,7 @@ public interface IEquationConverter
     string ConvertSvgToOmml(string svgContent);
     string ConvertOmmlToSvg(string ommlXml);
     byte[] ConvertOmmlToMtefBytes(string ommlXml);
+    string ConvertLatexToOmml(string latex);
+    string ConvertOmmlToLatex(string ommlXml);
+    string ConvertOmmlToMathMl(string ommlXml);
 }

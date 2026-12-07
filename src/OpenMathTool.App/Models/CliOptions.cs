@@ -6,6 +6,7 @@ public sealed class CliOptions
     public string? OutFile { get; init; }
     public string Format { get; init; } = "omml";
     public string? ScreenshotPath { get; init; }
+    public bool StartBlank { get; init; }
     public bool IsIpcEditMode => !string.IsNullOrWhiteSpace(EditFile) || !string.IsNullOrWhiteSpace(OutFile);
 
     public static CliOptions Parse(string[] args)
@@ -14,6 +15,7 @@ public sealed class CliOptions
         string? outFile = null;
         string format = "omml";
         string? screenshotPath = null;
+        bool startBlank = false;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -31,6 +33,9 @@ public sealed class CliOptions
                 case "--screenshot" when i + 1 < args.Length:
                     screenshotPath = args[++i];
                     break;
+                case "--new":
+                    startBlank = true;
+                    break;
             }
         }
 
@@ -39,7 +44,8 @@ public sealed class CliOptions
             EditFile = editFile,
             OutFile = outFile,
             Format = format,
-            ScreenshotPath = screenshotPath
+            ScreenshotPath = screenshotPath,
+            StartBlank = startBlank
         };
     }
 }

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui">
+  <ribbon>
+    <tabs>
+      <tab id="OpenMathToolTab" label="OpenMathTool">
+        <group id="InsertEquationsGroup" label="Insert Equations">
+          <button id="BtnInsertInline"
+                  label="Inline"
+                  size="large"
+                  image="omtLogo"
+                  screentip="Insert Inline Equation"
+                  supertip="Launch OpenMathTool and insert an inline equation at the cursor."
+                  onAction="OnInsertInline" />
+          <button id="BtnInsertDisplay"
+                  label="Display"
+                  size="large"
+                  image="omtLogo"
+                  screentip="Insert Display Equation"
+                  supertip="Launch OpenMathTool and insert a centered display equation."
+                  onAction="OnInsertDisplay" />
+          <button id="BtnInsertRightNumbered"
+                  label="Right-numbered"
+                  size="large"
+                  image="omtLogo"
+                  screentip="Insert Right-Numbered Equation"
+                  supertip="Insert a centered equation with a right-aligned automatic equation number."
+                  onAction="OnInsertRightNumbered" />
+        </group>
+
+        <group id="SymbolsGroup" label="Symbols">
+          <button id="BtnEditSelected"
+                  label="Edit Selected"
+                  size="large"
+                  image="omtLogo"
+                  screentip="Edit Selected Equation"
+                  supertip="Auto-detect and edit the selected Word OMML, MathType OLE, or SVG-MathType equation in OpenMathTool."
+                  onAction="OnEditSelected" />
+          <button id="BtnInsertSymbol"
+                  label="Symbol"
+                  size="large"
+                  imageMso="SymbolInsert"
+                  screentip="Insert Math Symbol"
+                  supertip="Open OpenMathTool to insert a symbol or formula."
+                  onAction="OnInsertSymbol" />
+        </group>
+
+        <group id="NumbersGroup" label="Equation Numbers">
+          <button id="BtnInsertNumber"
+                  label="Insert Number"
+                  size="normal"
+                  imageMso="NumberInsert"
+                  onAction="OnInsertNumber" />
+          <button id="BtnInsertReference"
+                  label="Insert Reference"
+                  size="normal"
+                  imageMso="CrossReferenceInsert"
+                  onAction="OnInsertReference" />
+          <button id="BtnChaptersSections"
+                  label="Chapters &amp; Sections"
+                  size="normal"
+                  imageMso="OutlineShowDetail"
+                  onAction="OnChaptersSections" />
+        </group>
+
+        <group id="BrowseGroup" label="Browse">
+          <button id="BtnPrevEq"
+                  label="Previous"
+                  size="normal"
+                  imageMso="PreviousPage"
+                  onAction="OnPrevEquation" />
+          <button id="BtnNextEq"
+                  label="Next"
+                  size="normal"
+                  imageMso="NextPage"
+                  onAction="OnNextEquation" />
+        </group>
+
+        <group id="FormatGroup" label="Format">
+          <button id="BtnEqPrefs"
+                  label="Equation Preferences"
+                  size="normal"
+                  imageMso="PageSetupDialog"
+                  onAction="OnEquationPreferences" />
+          <button id="BtnFormatEqs"
+                  label="Format Equations"
+                  size="normal"
+                  imageMso="FontColorPicker"
+                  onAction="OnFormatEquations" />
+          <button id="BtnConvertEqs"
+                  label="Convert Equations"
+                  size="normal"
+                  imageMso="ConvertTextToTable"
+                  screentip="Convert Equations"
+                  supertip="Scan whole document or selection and convert MathType OLE/SVG to Word OMML."
+                  onAction="OnConvertEquations" />
+        </group>
+
+        <group id="PublishGroup" label="Publish">
+          <button id="BtnExportEqs"
+                  label="Export Equations"
+                  size="normal"
+                  imageMso="FileSaveAs"
+                  onAction="OnExportEquations" />
+          <button id="BtnToggleTeX"
+                  label="Toggle TeX"
+                  size="normal"
+                  imageMso="CodeEdit"
+                  screentip="Toggle TeX / Word Equation"
+                  supertip="Convert selected $...$ / $$...$$ LaTeX to a Word equation or vice-versa."
+                  onAction="OnToggleTex" />
+        </group>
+
+        <group id="OpenMathToolGroup" label="OpenMathTool">
+          <button id="BtnOpenEditor"
+                  label="Open Editor"
+                  size="large"
+                  image="omtLogo"
+                  onAction="OnOpenEditor" />
+          <button id="BtnAbout"
+                  label="About"
+                  size="normal"
+                  imageMso="Info"
+                  onAction="OnAbout" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

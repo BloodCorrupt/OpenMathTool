@@ -1,0 +1,377 @@
+Attribute VB_Name = "OpenMathToolCommands"
+Option Explicit
+
+Private mChapterPrefix As String
+
+Private Function GetOpenMathToolExe() As String
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    Dim p As String
+    p = Environ("LOCALAPPDATA") & "\Programs\OpenMathTool\App\OpenMathTool.App.exe"
+    If fso.FileExists(p) Then
+        GetOpenMathToolExe = p
+        Exit Function
+    End If
+
+    On Error Resume Next
+    Dim sh As Object
+    Set sh = CreateObject("WScript.Shell")
+    Dim instDir As String
+    instDir = sh.RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool\InstallLocation")
+    If Err.Number = 0 And Len(instDir) > 0 Then
+        p = instDir & "\App\OpenMathTool.App.exe"
+        If fso.FileExists(p) Then
+            GetOpenMathToolExe = p
+            Exit Function
+        End If
+    End If
+    On Error GoTo 0
+
+    GetOpenMathToolExe = ""
+End Function
+
+Private Function EnsureExeFound() As String
+    Dim exe As String
+    exe = GetOpenMathToolExe()
+    If Len(exe) = 0 Then
+        MsgBox "OpenMathTool.App.exe was not found. Please run OpenMathTool-Setup.exe to install.", vbExclamation, "OpenMathTool"
+    End If
+    EnsureExeFound = exe
+End Function
+
+Private Function GetTempFile(ByVal ext As String) As String
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    GetTempFile = fso.GetSpecialFolder(2) & "\omt_" & Replace(Format(Now, "yyyymmdd_hhnnss"), ":", "") & "_" & Int(Rnd() * 10000) & ext
+End Function
+
+Private Sub RunAndWait(ByVal cmd As String, Optional ByVal windowStyle As Integer = 1)
+    Dim sh As Object
+    Set sh = CreateObject("WScript.Shell")
+    sh.Run cmd, windowStyle, True
+End Sub
+
+Private Sub WriteUtf8Text(ByVal path As String, ByVal content As String)
+    Dim stm As Object
+    Set stm = CreateObject("ADODB.Stream")
+    stm.Type = 2
+    stm.Charset = "utf-8"
+    stm.Open
+    stm.WriteText content
+    stm.SaveToFile path, 2
+    stm.Close
+End Sub
+
+Private Function ReadUtf8Text(ByVal path As String) As String
+    Dim stm As Object
+    Set stm = CreateObject("ADODB.Stream")
+    stm.Type = 2
+    stm.Charset = "utf-8"
+    stm.Open
+    stm.LoadFromFile path
+    ReadUtf8Text = stm.ReadText
+    stm.Close
+End Function
+
+Private Sub DeleteIfExists(ByVal path As String)
+    On Error Resume Next
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If fso.FileExists(path) Then fso.DeleteFile path, True
+    On Error GoTo 0
+End Sub
+
+Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As Boolean, ByVal rightNumbered As Boolean)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+
+    If Documents.Count = 0 Then
+        MsgBox "Please open a Word document first.", vbInformation, "OpenMathTool"
+        Exit Sub
+    End If
+
+    Dim outFile As String
+    outFile = GetTempFile(".xml")
+
+    Dim cmd As String
+    cmd = """" & exe & """ --new --out-file """ & outFile & """ --format " & formatName
+    RunAndWait cmd, 1
+
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If Not fso.FileExists(outFile) Then Exit Sub
+
+    Dim xmlContent As String
+    xmlContent = ReadUtf8Text(outFile)
+    DeleteIfExists outFile
+
+    If Len(Trim$(xmlContent)) = 0 Then Exit Sub
+
+    If rightNumbered Then
+        Dim tbl As Table
+        Set tbl = ActiveDocument.Tables.Add(Selection.Range, 1, 3)
+        tbl.Borders.Enable = False
+        tbl.PreferredWidthType = wdPreferredWidthPercent
+        tbl.PreferredWidth = 100
+        tbl.Columns(1).PreferredWidth = 15
+        tbl.Columns(2).PreferredWidth = 70
+        tbl.Columns(3).PreferredWidth = 15
+
+        tbl.Cell(1, 2).Range.ParagraphFormat.Alignment = wdAlignParagraphCenter
+        tbl.Cell(1, 2).Range.InsertXML xmlContent
+
+        tbl.Cell(1, 3).Range.ParagraphFormat.Alignment = wdAlignParagraphRight
+        tbl.Cell(1, 3).Range.Select
+        InsertEquationNumberAtSelection
+    Else
+        If isDisplay Then
+            Selection.TypeParagraph
+            Selection.ParagraphFormat.Alignment = wdAlignParagraphCenter
+        End If
+        Selection.InsertXML xmlContent
+    End If
+End Sub
+
+Public Sub OnInsertInline(control As IRibbonControl)
+    InsertEquationCommon "wordxml", False, False
+End Sub
+
+Public Sub OnInsertDisplay(control As IRibbonControl)
+    InsertEquationCommon "wordxml-display", True, False
+End Sub
+
+Public Sub OnInsertRightNumbered(control As IRibbonControl)
+    InsertEquationCommon "wordxml", False, True
+End Sub
+
+Public Sub OnEditSelected(control As IRibbonControl)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+    If Documents.Count = 0 Then Exit Sub
+
+    Dim inFile As String, outFile As String
+    inFile = GetTempFile(".xml")
+    outFile = GetTempFile(".xml")
+
+    Dim targetRange As Range
+    If Selection.OMaths.Count > 0 Then
+        Set targetRange = Selection.OMaths(1).Range
+        WriteUtf8Text inFile, targetRange.WordOpenXML
+    ElseIf Selection.InlineShapes.Count > 0 Then
+        Set targetRange = Selection.InlineShapes(1).Range
+        WriteUtf8Text inFile, targetRange.WordOpenXML
+    ElseIf Len(Selection.WordOpenXML) > 0 Then
+        Set targetRange = Selection.Range
+        WriteUtf8Text inFile, targetRange.WordOpenXML
+    Else
+        MsgBox "Please select an equation (OMML, MathType OLE, or SVG) first.", vbInformation, "OpenMathTool"
+        Exit Sub
+    End If
+
+    Dim cmd As String
+    cmd = """" & exe & """ --edit-file """ & inFile & """ --out-file """ & outFile & """ --format wordxml"
+    RunAndWait cmd, 1
+
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If fso.FileExists(outFile) Then
+        Dim xmlOut As String
+        xmlOut = ReadUtf8Text(outFile)
+        If Len(Trim$(xmlOut)) > 0 Then
+            targetRange.Delete
+            targetRange.InsertXML xmlOut
+        End If
+    End If
+
+    DeleteIfExists inFile
+    DeleteIfExists outFile
+End Sub
+
+Public Sub OnInsertSymbol(control As IRibbonControl)
+    OnInsertInline control
+End Sub
+
+Private Sub InsertEquationNumberAtSelection()
+    Selection.TypeText "("
+    If Len(mChapterPrefix) > 0 Then
+        Selection.TypeText mChapterPrefix & "."
+    End If
+    Selection.Fields.Add Range:=Selection.Range, Type:=wdFieldEmpty, Text:="SEQ Equation \* ARABIC", PreserveFormatting:=True
+    Selection.TypeText ")"
+End Sub
+
+Public Sub OnInsertNumber(control As IRibbonControl)
+    If Documents.Count = 0 Then Exit Sub
+    InsertEquationNumberAtSelection
+End Sub
+
+Public Sub OnInsertReference(control As IRibbonControl)
+    If Documents.Count = 0 Then Exit Sub
+    Dim num As String
+    num = InputBox("Enter equation number or bookmark name to reference (e.g. 1.1):", "OpenMathTool - Insert Reference", "1")
+    If Len(num) > 0 Then
+        Selection.TypeText "(" & num & ")"
+    End If
+End Sub
+
+Public Sub OnChaptersSections(control As IRibbonControl)
+    Dim ch As String
+    ch = InputBox("Enter chapter prefix for equation numbers (leave blank for none):", "OpenMathTool - Chapters & Sections", mChapterPrefix)
+    mChapterPrefix = Trim$(ch)
+End Sub
+
+Public Sub OnPrevEquation(control As IRibbonControl)
+    If Documents.Count = 0 Then Exit Sub
+    Dim i As Long
+    Dim curStart As Long
+    curStart = Selection.Start
+    For i = ActiveDocument.OMaths.Count To 1 Step -1
+        If ActiveDocument.OMaths(i).Range.Start < curStart Then
+            ActiveDocument.OMaths(i).Range.Select
+            Exit Sub
+        End If
+    Next i
+    MsgBox "No previous Word equation found.", vbInformation, "OpenMathTool"
+End Sub
+
+Public Sub OnNextEquation(control As IRibbonControl)
+    If Documents.Count = 0 Then Exit Sub
+    Dim i As Long
+    Dim curEnd As Long
+    curEnd = Selection.End
+    For i = 1 To ActiveDocument.OMaths.Count
+        If ActiveDocument.OMaths(i).Range.Start >= curEnd Then
+            ActiveDocument.OMaths(i).Range.Select
+            Exit Sub
+        End If
+    Next i
+    MsgBox "No next Word equation found.", vbInformation, "OpenMathTool"
+End Sub
+
+Public Sub OnEquationPreferences(control As IRibbonControl)
+    OnOpenEditor control
+End Sub
+
+Public Sub OnFormatEquations(control As IRibbonControl)
+    OnOpenEditor control
+End Sub
+
+Public Sub OnConvertEquations(control As IRibbonControl)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+    If Documents.Count = 0 Then Exit Sub
+
+    Dim choice As VbMsgBoxResult
+    Dim useSelection As Boolean
+    If Selection.Type <> wdSelectionIP Then
+        choice = MsgBox("Convert equations in the SELECTED SECTION only?" & vbCrLf & _
+                        "Yes = Selected Section" & vbCrLf & _
+                        "No = Whole Document", vbYesNoCancel + vbQuestion, "OpenMathTool - Convert Equations")
+        If choice = vbCancel Then Exit Sub
+        useSelection = (choice = vbYes)
+    Else
+        choice = MsgBox("Scan WHOLE DOCUMENT and convert MathType OLE/SVG equations to Word OMML equations?", _
+                        vbYesNo + vbQuestion, "OpenMathTool - Convert Equations")
+        If choice <> vbYes Then Exit Sub
+        useSelection = False
+    End If
+
+    Dim inFile As String, outFile As String
+    inFile = GetTempFile(".xml")
+    outFile = GetTempFile(".xml")
+
+    Dim targetRange As Range
+    If useSelection Then
+        Set targetRange = Selection.Range
+    Else
+        Set targetRange = ActiveDocument.Content
+    End If
+
+    WriteUtf8Text inFile, targetRange.WordOpenXML
+    Dim cmd As String
+    cmd = """" & exe & """ --cli convert-xml --in """ & inFile & """ --out """ & outFile & """ --mode mtef2omml"
+    RunAndWait cmd, 0
+
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If fso.FileExists(outFile) Then
+        Dim xmlOut As String
+        xmlOut = ReadUtf8Text(outFile)
+        If Len(Trim$(xmlOut)) > 0 Then
+            targetRange.Delete
+            targetRange.InsertXML xmlOut
+            MsgBox "Conversion complete!", vbInformation, "OpenMathTool"
+        End If
+    End If
+
+    DeleteIfExists inFile
+    DeleteIfExists outFile
+End Sub
+
+Public Sub OnExportEquations(control As IRibbonControl)
+    OnEditSelected control
+End Sub
+
+Public Sub OnToggleTex(control As IRibbonControl)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+    If Documents.Count = 0 Then Exit Sub
+
+    Dim inFile As String, outFile As String
+    inFile = GetTempFile(".txt")
+    outFile = GetTempFile(".xml")
+
+    Dim fso As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    If Selection.OMaths.Count > 0 Then
+        Dim omRange As Range
+        Set omRange = Selection.OMaths(1).Range
+        WriteUtf8Text inFile, omRange.WordOpenXML
+        RunAndWait """" & exe & """ --cli omml2latex --in """ & inFile & """ --out """ & outFile & """", 0
+        If fso.FileExists(outFile) Then
+            Dim texOut As String
+            texOut = ReadUtf8Text(outFile)
+            omRange.Delete
+            omRange.Text = texOut
+        End If
+    Else
+        Dim selText As String
+        selText = Trim$(Selection.Text)
+        If Len(selText) = 0 Then
+            MsgBox "Select a $...$ LaTeX expression or a Word equation first.", vbInformation, "OpenMathTool"
+            Exit Sub
+        End If
+        WriteUtf8Text inFile, selText
+        RunAndWait """" & exe & """ --cli latex2omml --in """ & inFile & """ --out """ & outFile & """", 0
+        If fso.FileExists(outFile) Then
+            Dim xmlOut As String
+            xmlOut = ReadUtf8Text(outFile)
+            Selection.Delete
+            Selection.InsertXML xmlOut
+        End If
+    End If
+
+    DeleteIfExists inFile
+    DeleteIfExists outFile
+End Sub
+
+Public Sub OnOpenEditor(control As IRibbonControl)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+    Dim sh As Object
+    Set sh = CreateObject("WScript.Shell")
+    sh.Run """" & exe & """", 1, False
+End Sub
+
+Public Sub OnAbout(control As IRibbonControl)
+    MsgBox "OpenMathTool v1.0.0" & vbCrLf & _
+           "Fast Avalonia MathType-Compatible Suite & Word 2007-365 Template Add-in.", _
+           vbInformation, "About OpenMathTool"
+End Sub

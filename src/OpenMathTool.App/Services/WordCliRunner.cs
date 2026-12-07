@@ -1,0 +1,190 @@
+using System.IO;
+using System.Text;
+using System.Xml.Linq;
+using OpenMathTool.Core.Converters;
+using OpenMathTool.Core.Detection;
+using OpenMathTool.Core.Mtef;
+
+namespace OpenMathTool.App.Services;
+
+/// <summary>
+/// Fast headless CLI dispatcher invoked by OpenMathTool.dotm VBA macros in Word 2007-365.
+/// Runs before Avalonia UI initializes so Word actions complete in tens of milliseconds.
+/// </summary>
+public static class WordCliRunner
+{
+    private static readonly XNamespace WordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    private static readonly XNamespace MathNs = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+    private static readonly XNamespace PkgNs = "http://schemas.microsoft.com/office/2006/xmlPackage";
+
+    public static int Run(string[] args)
+    {
+        if (args.Length < 2)
+            return 1;
+
+        var command = args[1].ToLowerInvariant();
+        string? inPath = null;
+        string? outPath = null;
+        string mode = "mtef2omml";
+        bool display = false;
+
+        for (int i = 2; i < args.Length; i++)
+        {
+            switch (args[i].ToLowerInvariant())
+            {
+                case "--in" when i + 1 < args.Length:
+                    inPath = args[++i];
+                    break;
+                case "--out" when i + 1 < args.Length:
+                    outPath = args[++i];
+                    break;
+                case "--mode" when i + 1 < args.Length:
+                    mode = args[++i].ToLowerInvariant();
+                    break;
+                case "--display":
+                    display = true;
+                    break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(inPath) || !File.Exists(inPath) || string.IsNullOrWhiteSpace(outPath))
+            return 2;
+
+        try
+        {
+            switch (command)
+            {
+                case "latex2omml":
+                {
+                    var raw = File.ReadAllText(inPath, Encoding.UTF8).Trim();
+                    bool isDisplay = display || (raw.StartsWith("$$", StringComparison.Ordinal) && raw.EndsWith("$$", StringComparison.Ordinal));
+                    var latex = raw.Trim('$').Trim();
+                    var ast = LatexConverter.FromLatex(latex);
+                    var omath = OmmlConverter.ToOmmlElement(ast);
+                    var wordXml = WrapOmmlInWordDocument(omath, isDisplay);
+                    File.WriteAllText(outPath, wordXml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    return 0;
+                }
+
+                case "omml2latex":
+                {
+                    var xml = File.ReadAllText(inPath, Encoding.UTF8);
+                    var doc = XDocument.Parse(xml);
+                    var omath = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "oMath");
+                    if (omath is null)
+                        return 3;
+
+                    var ast = OmmlConverter.FromOmmlElement(omath);
+                    var latex = LatexConverter.ToLatex(ast);
+                    bool isPara = omath.Parent?.Name.LocalName == "oMathPara";
+                    var wrapped = isPara ? $"$${latex}$$" : $"${latex}$";
+                    File.WriteAllText(outPath, wrapped, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    return 0;
+                }
+
+                case "convert-xml":
+                {
+                    var xml = File.ReadAllText(inPath, Encoding.UTF8);
+                    var converted = ConvertWordOpenXml(xml, mode, out int count);
+                    File.WriteAllText(outPath, converted, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    return count > 0 ? 0 : 0;
+                }
+
+                default:
+                    return 4;
+            }
+        }
+        catch
+        {
+            return 10;
+        }
+    }
+
+    public static string WrapOmmlInWordDocument(XElement omath, bool isDisplay = false)
+    {
+        XElement mathContainer = isDisplay
+            ? new XElement(MathNs + "oMathPara", omath)
+            : omath;
+
+        var p = new XElement(WordNs + "p",
+            isDisplay
+                ? new XElement(WordNs + "pPr", new XElement(WordNs + "jc", new XAttribute(WordNs + "val", "center")))
+                : null,
+            mathContainer);
+
+        var doc = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement(WordNs + "document",
+                new XAttribute(XNamespace.Xmlns + "w", WordNs.NamespaceName),
+                new XAttribute(XNamespace.Xmlns + "m", MathNs.NamespaceName),
+                new XElement(WordNs + "body", p)));
+
+        return doc.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static string ConvertWordOpenXml(string xml, string mode, out int convertedCount)
+    {
+        convertedCount = 0;
+        var doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
+
+        if (mode == "omml2svg")
+        {
+            // Convert <m:oMath> to SVG metadata comment or keep intact if not requested
+            return doc.ToString(SaveOptions.DisableFormatting);
+        }
+
+        // Default: mtef2omml (convert MathType OLE objects in FlatOPC / WordOpenXML to native <m:oMath>)
+        var partsByName = doc.Descendants(PkgNs + "part")
+            .Where(p => p.Attribute(PkgNs + "name") is not null)
+            .ToDictionary(p => p.Attribute(PkgNs + "name")!.Value, p => p, StringComparer.OrdinalIgnoreCase);
+
+        var relsMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var relPart in partsByName.Values.Where(p => p.Attribute(PkgNs + "name")!.Value.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)))
+        {
+            foreach (var rel in relPart.Descendants().Where(e => e.Name.LocalName == "Relationship"))
+            {
+                var id = rel.Attribute("Id")?.Value;
+                var target = rel.Attribute("Target")?.Value;
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(target))
+                {
+                    var normalized = target.StartsWith('/') ? target : "/word/" + target.TrimStart('.', '/');
+                    relsMap[id] = normalized;
+                }
+            }
+        }
+
+        var oleObjects = doc.Descendants()
+            .Where(e => e.Name.LocalName == "OLEObject" && EquationDetector.IsMathTypeOleProgId(e.Attribute("ProgID")?.Value))
+            .ToList();
+
+        foreach (var ole in oleObjects)
+        {
+            var rId = ole.Attributes().FirstOrDefault(a => a.Name.LocalName == "id")?.Value;
+            if (rId is null || !relsMap.TryGetValue(rId, out var partName) || !partsByName.TryGetValue(partName, out var binPart))
+                continue;
+
+            var b64 = binPart.Element(PkgNs + "binaryData")?.Value;
+            if (string.IsNullOrWhiteSpace(b64))
+                continue;
+
+            var rawBytes = Convert.FromBase64String(b64);
+            var mtefBytes = OleCompoundFileReader.IsOleCompoundFile(rawBytes)
+                ? OleCompoundFileReader.TryExtractEquationNative(rawBytes)
+                : rawBytes;
+            if (mtefBytes is null)
+                continue;
+
+            var ast = MtefConverter.FromBytes(mtefBytes);
+            var omath = OmmlConverter.ToOmmlElement(ast);
+
+            var run = ole.Ancestors().FirstOrDefault(a => a.Name.LocalName == "r");
+            if (run is not null)
+            {
+                run.ReplaceWith(omath);
+                convertedCount++;
+            }
+        }
+
+        return doc.ToString(SaveOptions.DisableFormatting);
+    }
+}

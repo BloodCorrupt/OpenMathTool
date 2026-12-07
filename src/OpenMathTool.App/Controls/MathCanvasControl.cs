@@ -20,6 +20,21 @@ public sealed class MathCanvasControl : Control
     public static readonly StyledProperty<int> CursorIndexProperty =
         AvaloniaProperty.Register<MathCanvasControl, int>(nameof(CursorIndex));
 
+    public static readonly StyledProperty<int?> SelectionAnchorProperty =
+        AvaloniaProperty.Register<MathCanvasControl, int?>(nameof(SelectionAnchor));
+
+    public static readonly StyledProperty<EditorStyleKind> CurrentStyleProperty =
+        AvaloniaProperty.Register<MathCanvasControl, EditorStyleKind>(nameof(CurrentStyle), EditorStyleKind.Math);
+
+    public static readonly StyledProperty<EditorSizeKind> CurrentSizeProperty =
+        AvaloniaProperty.Register<MathCanvasControl, EditorSizeKind>(nameof(CurrentSize), EditorSizeKind.Full);
+
+    public static readonly StyledProperty<string?> CurrentFontFamilyProperty =
+        AvaloniaProperty.Register<MathCanvasControl, string?>(nameof(CurrentFontFamily));
+
+    public static readonly StyledProperty<double?> CurrentFontSizePtProperty =
+        AvaloniaProperty.Register<MathCanvasControl, double?>(nameof(CurrentFontSizePt));
+
     public static readonly StyledProperty<double> BaseFontSizeProperty =
         AvaloniaProperty.Register<MathCanvasControl, double>(nameof(BaseFontSize), 28.0);
 
@@ -42,15 +57,17 @@ public sealed class MathCanvasControl : Control
 
     private LayoutBox? _lastLayout;
     private bool _caretVisible = true;
+    private bool _isDragging;
     private readonly DispatcherTimer _caretTimer;
     private static readonly Typeface MathTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman");
     private static readonly Typeface MathItalicTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Italic);
     private static readonly Typeface MathBoldTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Normal, FontWeight.Bold);
+    private static readonly IBrush SelectionBrush = new SolidColorBrush(Color.FromArgb(75, 0, 120, 215));
 
     static MathCanvasControl()
     {
         AffectsRender<MathCanvasControl>(
-            RootNodeProperty, ActiveRowProperty, CursorIndexProperty,
+            RootNodeProperty, ActiveRowProperty, CursorIndexProperty, SelectionAnchorProperty,
             BaseFontSizeProperty, ForegroundProperty, ShowPlaceholdersProperty);
         AffectsMeasure<MathCanvasControl>(RootNodeProperty, BaseFontSizeProperty);
     }
@@ -89,6 +106,36 @@ public sealed class MathCanvasControl : Control
         set => SetValue(CursorIndexProperty, value);
     }
 
+    public int? SelectionAnchor
+    {
+        get => GetValue(SelectionAnchorProperty);
+        set => SetValue(SelectionAnchorProperty, value);
+    }
+
+    public EditorStyleKind CurrentStyle
+    {
+        get => GetValue(CurrentStyleProperty);
+        set => SetValue(CurrentStyleProperty, value);
+    }
+
+    public EditorSizeKind CurrentSize
+    {
+        get => GetValue(CurrentSizeProperty);
+        set => SetValue(CurrentSizeProperty, value);
+    }
+
+    public string? CurrentFontFamily
+    {
+        get => GetValue(CurrentFontFamilyProperty);
+        set => SetValue(CurrentFontFamilyProperty, value);
+    }
+
+    public double? CurrentFontSizePt
+    {
+        get => GetValue(CurrentFontSizePtProperty);
+        set => SetValue(CurrentFontSizePtProperty, value);
+    }
+
     public double BaseFontSize
     {
         get => GetValue(BaseFontSizeProperty);
@@ -105,6 +152,15 @@ public sealed class MathCanvasControl : Control
     {
         get => GetValue(ShowPlaceholdersProperty);
         set => SetValue(ShowPlaceholdersProperty, value);
+    }
+
+    public (int Start, int End)? GetSelectionRange()
+    {
+        if (ActiveRow is null || SelectionAnchor is not int anchor || anchor == CursorIndex)
+            return null;
+        int start = Math.Clamp(Math.Min(anchor, CursorIndex), 0, ActiveRow.Children.Count);
+        int end = Math.Clamp(Math.Max(anchor, CursorIndex), 0, ActiveRow.Children.Count);
+        return start < end ? (start, end) : null;
     }
 
     protected override void OnGotFocus(GotFocusEventArgs e)
@@ -160,12 +216,48 @@ public sealed class MathCanvasControl : Control
         var pt = e.GetPosition(this);
         if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex))
         {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && ReferenceEquals(hitRow, ActiveRow))
+            {
+                SelectionAnchor ??= CursorIndex;
+            }
+            else
+            {
+                SelectionAnchor = hitIndex;
+            }
+
             ActiveRow = hitRow;
             CursorIndex = hitIndex;
+            _isDragging = true;
             _caretVisible = true;
             CursorMoved?.Invoke(this, (hitRow, hitIndex));
             InvalidateVisual();
         }
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if (!_isDragging || _lastLayout is null || ActiveRow is null)
+            return;
+
+        var pt = e.GetPosition(this);
+        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex) && ReferenceEquals(hitRow, ActiveRow))
+        {
+            if (hitIndex != CursorIndex)
+            {
+                CursorIndex = hitIndex;
+                CursorMoved?.Invoke(this, (ActiveRow, hitIndex));
+                InvalidateVisual();
+            }
+        }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        _isDragging = false;
+        if (SelectionAnchor == CursorIndex)
+            SelectionAnchor = null;
     }
 
     protected override void OnTextInput(TextInputEventArgs e)
@@ -175,38 +267,50 @@ public sealed class MathCanvasControl : Control
             return;
 
         var row = ActiveRow ?? RootNode;
+        DeleteSelectionIfAny(row);
         int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+
+        bool inTextMode = CurrentStyle == EditorStyleKind.Text;
 
         foreach (char ch in e.Text)
         {
             if (char.IsControl(ch))
                 continue;
 
-            if (ch == '^')
+            if (!inTextMode)
             {
-                SpecialKeyAction?.Invoke(this, "sup");
-                return;
-            }
-            if (ch == '_')
-            {
-                SpecialKeyAction?.Invoke(this, "sub");
-                return;
-            }
-            if (ch == '/')
-            {
-                SpecialKeyAction?.Invoke(this, "frac");
-                return;
+                if (ch == '^') { SpecialKeyAction?.Invoke(this, "sup"); return; }
+                if (ch == '_') { SpecialKeyAction?.Invoke(this, "sub"); return; }
+                if (ch == '/') { SpecialKeyAction?.Invoke(this, "frac"); return; }
             }
 
-            var kind = char.IsDigit(ch) ? TokenKind.Number
-                : char.IsLetter(ch) ? TokenKind.Identifier
-                : TokenKind.Operator;
+            // Preserve spaces verbatim in Text mode; in Math mode, ignore bare space unless Text mode
+            if (ch == ' ' && !inTextMode)
+                continue;
 
-            row.InsertAt(idx, new TokenNode(ch.ToString(), kind));
+            var kind = CurrentStyle switch
+            {
+                EditorStyleKind.Text => TokenKind.Text,
+                EditorStyleKind.Function => TokenKind.Function,
+                EditorStyleKind.Variable => TokenKind.Identifier,
+                EditorStyleKind.GreekSymbol => TokenKind.Symbol,
+                _ => char.IsDigit(ch) ? TokenKind.Number
+                    : char.IsLetter(ch) ? TokenKind.Identifier
+                    : TokenKind.Operator
+            };
+
+            row.InsertAt(idx, new TokenNode(
+                ch.ToString(),
+                kind,
+                CurrentFontFamily,
+                CurrentStyle,
+                CurrentSize,
+                CurrentFontSizePt));
             idx++;
         }
 
         CursorIndex = idx;
+        SelectionAnchor = null;
         _caretVisible = true;
         EquationEdited?.Invoke(this, EventArgs.Empty);
         InvalidateMeasure();
@@ -222,44 +326,70 @@ public sealed class MathCanvasControl : Control
 
         var row = ActiveRow ?? RootNode;
         int idx = Math.Clamp(CursorIndex, 0, row.Children.Count);
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        bool alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
 
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        if (ctrl && !alt)
         {
-            if (e.Key == Key.Z)
+            if (shift && e.Key == Key.E) { SpecialKeyAction?.Invoke(this, "style:text"); e.Handled = true; return; }
+            if (shift && e.Key == Key.F) { SpecialKeyAction?.Invoke(this, "style:function"); e.Handled = true; return; }
+            if (shift && e.Key == Key.V) { SpecialKeyAction?.Invoke(this, "style:variable"); e.Handled = true; return; }
+            if (shift && e.Key == Key.G) { SpecialKeyAction?.Invoke(this, "style:greek"); e.Handled = true; return; }
+            if (shift && e.Key == Key.B) { SpecialKeyAction?.Invoke(this, "style:matrix"); e.Handled = true; return; }
+            if (shift && e.Key == Key.U) { SpecialKeyAction?.Invoke(this, "style:user1"); e.Handled = true; return; }
+            if (e.Key == Key.OemPlus) { SpecialKeyAction?.Invoke(this, "style:math"); e.Handled = true; return; }
+            if (e.Key == Key.Z) { SpecialKeyAction?.Invoke(this, "undo"); e.Handled = true; return; }
+            if (e.Key == Key.Y) { SpecialKeyAction?.Invoke(this, "redo"); e.Handled = true; return; }
+            if (e.Key == Key.X) { SpecialKeyAction?.Invoke(this, "cut"); e.Handled = true; return; }
+            if (e.Key == Key.C) { SpecialKeyAction?.Invoke(this, "copy"); e.Handled = true; return; }
+            if (e.Key == Key.V && !shift) { SpecialKeyAction?.Invoke(this, "paste"); e.Handled = true; return; }
+            if (e.Key == Key.A)
             {
-                SpecialKeyAction?.Invoke(this, "undo");
+                SelectionAnchor = 0;
+                CursorIndex = row.Children.Count;
+                InvalidateVisual();
                 e.Handled = true;
                 return;
             }
-            if (e.Key == Key.Y)
-            {
-                SpecialKeyAction?.Invoke(this, "redo");
-                e.Handled = true;
-                return;
-            }
+        }
+        else if (ctrl && alt && shift && e.Key == Key.U)
+        {
+            SpecialKeyAction?.Invoke(this, "style:user2");
+            e.Handled = true;
+            return;
         }
 
         switch (e.Key)
         {
             case Key.Left:
-                if (idx > 0)
+                if (shift)
                 {
-                    var prev = row.Children[idx - 1];
-                    var childRows = prev.GetChildRows().ToList();
-                    if (childRows.Count > 0)
-                    {
-                        var lastChild = childRows[^1];
-                        ActiveRow = lastChild;
-                        CursorIndex = lastChild.Children.Count;
-                    }
-                    else
-                    {
-                        CursorIndex = idx - 1;
-                    }
+                    SelectionAnchor ??= idx;
+                    CursorIndex = Math.Max(0, idx - 1);
                 }
                 else
                 {
-                    MoveOutLeft(row);
+                    SelectionAnchor = null;
+                    if (idx > 0)
+                    {
+                        var prev = row.Children[idx - 1];
+                        var childRows = prev.GetChildRows().ToList();
+                        if (childRows.Count > 0)
+                        {
+                            var lastChild = childRows[^1];
+                            ActiveRow = lastChild;
+                            CursorIndex = lastChild.Children.Count;
+                        }
+                        else
+                        {
+                            CursorIndex = idx - 1;
+                        }
+                    }
+                    else
+                    {
+                        MoveOutLeft(row);
+                    }
                 }
                 _caretVisible = true;
                 CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
@@ -268,23 +398,32 @@ public sealed class MathCanvasControl : Control
                 break;
 
             case Key.Right:
-                if (idx < row.Children.Count)
+                if (shift)
                 {
-                    var next = row.Children[idx];
-                    var childRows = next.GetChildRows().ToList();
-                    if (childRows.Count > 0)
-                    {
-                        ActiveRow = childRows[0];
-                        CursorIndex = 0;
-                    }
-                    else
-                    {
-                        CursorIndex = idx + 1;
-                    }
+                    SelectionAnchor ??= idx;
+                    CursorIndex = Math.Min(row.Children.Count, idx + 1);
                 }
                 else
                 {
-                    MoveOutRight(row);
+                    SelectionAnchor = null;
+                    if (idx < row.Children.Count)
+                    {
+                        var next = row.Children[idx];
+                        var childRows = next.GetChildRows().ToList();
+                        if (childRows.Count > 0)
+                        {
+                            ActiveRow = childRows[0];
+                            CursorIndex = 0;
+                        }
+                        else
+                        {
+                            CursorIndex = idx + 1;
+                        }
+                    }
+                    else
+                    {
+                        MoveOutRight(row);
+                    }
                 }
                 _caretVisible = true;
                 CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
@@ -293,7 +432,8 @@ public sealed class MathCanvasControl : Control
                 break;
 
             case Key.Tab:
-                MoveToNextSlot(row, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                SelectionAnchor = null;
+                MoveToNextSlot(row, shift);
                 _caretVisible = true;
                 CursorMoved?.Invoke(this, (ActiveRow ?? RootNode, CursorIndex));
                 InvalidateVisual();
@@ -301,7 +441,13 @@ public sealed class MathCanvasControl : Control
                 break;
 
             case Key.Back:
-                if (idx > 0)
+                if (DeleteSelectionIfAny(row))
+                {
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                else if (idx > 0)
                 {
                     row.Children.RemoveAt(idx - 1);
                     CursorIndex = idx - 1;
@@ -318,7 +464,13 @@ public sealed class MathCanvasControl : Control
                 break;
 
             case Key.Delete:
-                if (idx < row.Children.Count)
+                if (DeleteSelectionIfAny(row))
+                {
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                else if (idx < row.Children.Count)
                 {
                     row.Children.RemoveAt(idx);
                     EquationEdited?.Invoke(this, EventArgs.Empty);
@@ -329,17 +481,31 @@ public sealed class MathCanvasControl : Control
                 break;
 
             case Key.Home:
+                if (shift) SelectionAnchor ??= idx; else SelectionAnchor = null;
                 CursorIndex = 0;
                 InvalidateVisual();
                 e.Handled = true;
                 break;
 
             case Key.End:
+                if (shift) SelectionAnchor ??= idx; else SelectionAnchor = null;
                 CursorIndex = row.Children.Count;
                 InvalidateVisual();
                 e.Handled = true;
                 break;
         }
+    }
+
+    private bool DeleteSelectionIfAny(RowNode row)
+    {
+        var range = GetSelectionRange();
+        if (range is not var (start, end))
+            return false;
+
+        row.Children.RemoveRange(start, end - start);
+        CursorIndex = start;
+        SelectionAnchor = null;
+        return true;
     }
 
     private void MoveOutLeft(RowNode row)
@@ -411,6 +577,22 @@ public sealed class MathCanvasControl : Control
 
     private sealed record MeasuredSize(double Width, double Height, double Baseline);
 
+    private double EffectiveTokenFontSize(TokenNode tok, double baseFontSize)
+    {
+        if (tok.FontSizePt is > 0)
+            return baseFontSize * (tok.FontSizePt.Value / 12.0);
+        return tok.Size switch
+        {
+            EditorSizeKind.Subscript => baseFontSize * 0.65,
+            EditorSizeKind.SubSubscript => baseFontSize * 0.48,
+            EditorSizeKind.Symbol => baseFontSize * 1.35,
+            EditorSizeKind.SubSymbol => baseFontSize * 0.95,
+            EditorSizeKind.User1 => baseFontSize * 0.78,
+            EditorSizeKind.User2 => baseFontSize * 1.15,
+            _ => baseFontSize
+        };
+    }
+
     private MeasuredSize MeasureNode(EditorMathNode node, double fontSize)
     {
         switch (node)
@@ -430,7 +612,8 @@ public sealed class MathCanvasControl : Control
                 for (int i = 0; i < row.Children.Count; i++)
                 {
                     var m = MeasureNode(row.Children[i], fontSize);
-                    totalW += m.Width + (i > 0 ? fontSize * 0.08 : 0);
+                    double gap = i > 0 ? GetSiblingGap(row.Children[i - 1], row.Children[i], fontSize) : 0;
+                    totalW += m.Width + gap;
                     maxAscent = Math.Max(maxAscent, m.Baseline);
                     maxDescent = Math.Max(maxDescent, m.Height - m.Baseline);
                 }
@@ -439,9 +622,11 @@ public sealed class MathCanvasControl : Control
 
             case TokenNode tok:
             {
-                var ft = CreateFormattedText(string.IsNullOrEmpty(tok.Text) ? " " : tok.Text, fontSize, tok.Kind, Brushes.Black);
-                double pad = tok.Kind == TokenKind.Operator ? fontSize * 0.16 : 1;
-                return new MeasuredSize(ft.Width + pad * 2, ft.Height, ft.Baseline);
+                double effSize = EffectiveTokenFontSize(tok, fontSize);
+                var ft = CreateFormattedText(tok, effSize, Brushes.Black);
+                double w = Math.Max(ft.WidthIncludingTrailingWhitespace, tok.Text == " " ? effSize * 0.32 : 1);
+                double pad = tok.Kind == TokenKind.Operator ? effSize * 0.14 : (tok.Kind == TokenKind.Text ? 0 : 1);
+                return new MeasuredSize(w + pad * 2, ft.Height, ft.Baseline);
             }
 
             case FractionNode frac:
@@ -538,6 +723,13 @@ public sealed class MathCanvasControl : Control
         }
     }
 
+    private static double GetSiblingGap(EditorMathNode prev, EditorMathNode next, double fontSize)
+    {
+        if (prev is TokenNode { Kind: TokenKind.Text } && next is TokenNode { Kind: TokenKind.Text })
+            return 0;
+        return fontSize * 0.08;
+    }
+
     private LayoutBox ArrangeNode(EditorMathNode node, double x, double y, double fontSize)
     {
         var m = MeasureNode(node, fontSize);
@@ -561,7 +753,7 @@ public sealed class MathCanvasControl : Control
                     cx += cm.Width;
                     caretPositions.Add((i + 1, cx));
                     if (i + 1 < row.Children.Count)
-                        cx += fontSize * 0.08;
+                        cx += GetSiblingGap(child, row.Children[i + 1], fontSize);
                 }
                 return new LayoutBox(row, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children, caretPositions);
             }
@@ -684,12 +876,19 @@ public sealed class MathCanvasControl : Control
     private void DrawLayout(DrawingContext ctx, LayoutBox box, IBrush fg)
     {
         var pen = new Pen(fg, 1.5);
-        double fontSize = box.Bounds.Height;
 
         switch (box.Node)
         {
             case RowNode row:
             {
+                if (ReferenceEquals(row, ActiveRow) && GetSelectionRange() is var (selStart, selEnd) && box.CaretPositions is not null)
+                {
+                    double x1 = box.CaretPositions[Math.Clamp(selStart, 0, box.CaretPositions.Count - 1)].X;
+                    double x2 = box.CaretPositions[Math.Clamp(selEnd, 0, box.CaretPositions.Count - 1)].X;
+                    if (x2 > x1)
+                        ctx.FillRectangle(SelectionBrush, new Rect(x1, box.Bounds.Y, x2 - x1, box.Bounds.Height));
+                }
+
                 if (row.Children.Count == 0 && ShowPlaceholders)
                 {
                     var dashPen = new Pen(Brushes.Gray, 1.0, new DashStyle([3, 2], 0));
@@ -714,15 +913,15 @@ public sealed class MathCanvasControl : Control
 
             case TokenNode tok:
             {
-                double fs = BaseFontSize * EstimateScale(box);
-                var ft = CreateFormattedText(tok.Text, fs, tok.Kind, fg);
+                double fs = EffectiveTokenFontSize(tok, BaseFontSize * EstimateScale(box));
+                var ft = CreateFormattedText(tok, fs, fg);
                 double drawX = box.Bounds.X + (box.Bounds.Width - ft.Width) / 2.0;
                 double drawY = box.Bounds.Y + (box.Bounds.Height - ft.Height) / 2.0;
                 ctx.DrawText(ft, new Point(drawX, drawY));
                 break;
             }
 
-            case FractionNode frac:
+            case FractionNode:
             {
                 DrawLayout(ctx, box.Children[0], fg);
                 DrawLayout(ctx, box.Children[1], fg);
@@ -840,7 +1039,6 @@ public sealed class MathCanvasControl : Control
 
     private double EstimateScale(LayoutBox box)
     {
-        // Walk up parents to estimate script/fraction scaling
         double scale = 1.0;
         var curr = box.Node.Parent;
         while (curr is not null)
@@ -851,6 +1049,38 @@ public sealed class MathCanvasControl : Control
             curr = curr.Parent;
         }
         return Math.Max(0.45, scale);
+    }
+
+    private static FormattedText CreateFormattedText(TokenNode tok, double fontSize, IBrush brush)
+    {
+        var fontStyle = tok.IsItalic switch
+        {
+            true => FontStyle.Italic,
+            false => FontStyle.Normal,
+            null => tok.Style switch
+            {
+                EditorStyleKind.Variable or EditorStyleKind.GreekSymbol => FontStyle.Italic,
+                EditorStyleKind.Math when tok.Kind == TokenKind.Identifier => FontStyle.Italic,
+                _ => FontStyle.Normal
+            }
+        };
+
+        var fontWeight = tok.IsBold switch
+        {
+            true => FontWeight.Bold,
+            false => FontWeight.Normal,
+            null => tok.Style == EditorStyleKind.VectorMatrix || tok.Kind == TokenKind.Function
+                ? FontWeight.Bold
+                : FontWeight.Normal
+        };
+
+        Typeface typeface = !string.IsNullOrWhiteSpace(tok.FontFamily)
+            ? new Typeface(tok.FontFamily, fontStyle, fontWeight)
+            : tok.Kind == TokenKind.Text
+                ? new Typeface("Segoe UI, Nirmala UI, Vrinda, Arial", fontStyle, fontWeight)
+                : new Typeface("Cambria Math, Segoe UI Symbol, Times New Roman", fontStyle, fontWeight);
+
+        return new FormattedText(tok.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
     }
 
     private static FormattedText CreateFormattedText(string text, double fontSize, TokenKind kind, IBrush brush)
@@ -866,7 +1096,6 @@ public sealed class MathCanvasControl : Control
 
     private static bool HitTestRow(LayoutBox box, Point pt, out RowNode row, out int index)
     {
-        // Search deepest child first
         foreach (var child in box.Children)
         {
             if (child.Bounds.Contains(pt) && HitTestRow(child, pt, out row, out index))

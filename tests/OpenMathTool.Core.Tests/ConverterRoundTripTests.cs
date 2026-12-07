@@ -80,4 +80,41 @@ public class ConverterRoundTripTests
         var fromOmml = OmmlConverter.FromOmml(omml);
         Assert.Equal(ast, fromOmml);
     }
+
+    [Fact]
+    public void BanglaText_WithSpacesAndCustomFont_RoundTripsThroughOmmlAndSvg()
+    {
+        var bangla = new MathTextNode(
+            "  বেগ = দূরত্ব / সময়  ",
+            IsBold: true,
+            IsItalic: false,
+            FontFamily: "Kalpurush",
+            Style: MathStyleKind.Text,
+            Size: MathSizeKind.Full,
+            FontSizePt: 14.0);
+
+        var ast = MathNode.Row(
+            bangla,
+            MathNode.Op("="),
+            MathNode.Fraction(
+                new MathTextNode("সরণ", FontFamily: "Kalpurush"),
+                new MathTextNode("সময়", FontFamily: "Kalpurush")));
+
+        // OMML round-trip
+        string omml = OmmlConverter.ToOmml(ast);
+        Assert.Contains("xml:space=\"preserve\"", omml);
+        Assert.Contains("Kalpurush", omml);
+        Assert.Contains("w:sz w:val=\"28\"", omml);
+
+        var fromOmml = OmmlConverter.FromOmml(omml);
+        Assert.Equal(ast, fromOmml);
+
+        // SVG round-trip
+        string svg = SvgMathConverter.ToSvg(ast, embedMetadata: true);
+        Assert.Contains("font-family=\"Kalpurush\"", svg);
+        Assert.Contains("xml:space=\"preserve\"", svg);
+
+        var fromSvg = SvgMathConverter.FromSvg(svg);
+        Assert.Equal(ast, fromSvg);
+    }
 }
