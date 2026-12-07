@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E1B4B" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67E8F9" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+    <linearGradient id="sigmaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E0F2FE" />
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- App Icon Squircle Background -->
+  <rect x="24" y="24" width="464" height="464" rx="108" ry="108" fill="url(#bgGrad)" />
+  <rect x="30" y="30" width="452" height="452" rx="102" ry="102" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3" />
+
+  <!-- Subtle Mathematical Grid Lines -->
+  <g stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2">
+    <line x1="24" y1="172" x2="488" y2="172" />
+    <line x1="24" y1="340" x2="488" y2="340" />
+    <line x1="172" y1="24" x2="172" y2="488" />
+    <line x1="340" y1="24" x2="340" y2="488" />
+  </g>
+
+  <!-- Main Sigma Symbol -->
+  <path d="M 332 132 L 154 132 C 145 132 140 142 146 149 L 242 256 L 146 363 C 140 370 145 380 154 380 L 332 380 L 344 334 L 326 334 C 320 348 310 354 292 354 L 194 354 L 274 264 C 279 259 279 253 274 248 L 194 158 L 292 158 C 310 158 320 164 326 178 L 344 178 Z"
+        fill="url(#sigmaGrad)" filter="url(#softShadow)" />
+
+  <!-- Accent Radical / Checkmark Badge on Top-Right -->
+  <g filter="url(#softShadow)">
+    <rect x="316" y="296" width="124" height="124" rx="30" fill="#0F172A" fill-opacity="0.88" stroke="url(#accentGrad)" stroke-width="4" />
+    <!-- Square Root Symbol -->
+    <path d="M 342 366 L 356 366 L 370 392 L 392 332 L 420 332"
+          fill="none" stroke="url(#accentGrad)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- x inside radical -->
+    <path d="M 393 360 L 415 384 M 415 360 L 393 384"
+          fill="none" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round" />
+  </g>
+</svg>

@@ -9,6 +9,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>OpenMathTool.App</AssemblyName>
     <RootNamespace>OpenMathTool.App</RootNamespace>
+    <ApplicationIcon>..\..\assets\openmathtool.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

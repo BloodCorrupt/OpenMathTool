@@ -9,6 +9,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\openmathtool.ico</ApplicationIcon>
     <Version>1.0.0</Version>
     <Product>OpenMathTool</Product>
     <Company>OpenMathTool</Company>
