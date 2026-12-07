@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+dist/
+.stage_payload/
+.stage_packed/
+src/OpenMathTool.Installer/payload.zip

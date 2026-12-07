@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Xml.Linq;
+using OpenMathTool.Core.Ast;
 using OpenMathTool.Core.Converters;
 using OpenMathTool.Core.Detection;
 using OpenMathTool.Core.Mtef;
@@ -100,8 +102,105 @@ public static class WordCliRunner
         }
     }
 
+    public static string WrapMathTypeOleInWordDocument(MathNode ast, bool isDisplay = false)
+    {
+        var eqNativeBytes = MtefConverter.ToBytes(ast, includeOleHeader: true);
+        var oleBytes = OleCompoundFileWriter.CreateMathTypeOleBytes(eqNativeBytes);
+        var preview = EquationBitmapRenderer.Render(ast);
+
+        string wPt = preview.WidthPt.ToString("0.##", CultureInfo.InvariantCulture);
+        string hPt = preview.HeightPt.ToString("0.##", CultureInfo.InvariantCulture);
+        int dxa = Math.Max(200, (int)Math.Round(preview.WidthPt * 20.0));
+        int dya = Math.Max(200, (int)Math.Round(preview.HeightPt * 20.0));
+        string shapeId = $"_x0000_i{Random.Shared.Next(1025, 9999)}";
+        string objId = $"_{Random.Shared.Next(100000, 999999)}";
+
+        XNamespace relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        XNamespace rNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace vNs = "urn:schemas-microsoft-com:vml";
+        XNamespace oNs = "urn:schemas-microsoft-com:office:office";
+
+        var oleRun = new XElement(WordNs + "r",
+            new XElement(WordNs + "object",
+                new XAttribute(WordNs + "dxaOrig", dxa),
+                new XAttribute(WordNs + "dyaOrig", dya),
+                new XElement(vNs + "shape",
+                    new XAttribute("id", shapeId),
+                    new XAttribute("type", "#_x0000_t75"),
+                    new XAttribute("style", $"width:{wPt}pt;height:{hPt}pt"),
+                    new XAttribute(oNs + "ole", ""),
+                    new XElement(vNs + "imagedata",
+                        new XAttribute(rNs + "id", "rId10"),
+                        new XAttribute(oNs + "title", ""))),
+                new XElement(oNs + "OLEObject",
+                    new XAttribute("Type", "Embed"),
+                    new XAttribute("ProgID", "Equation.DSMT4"),
+                    new XAttribute("ShapeID", shapeId),
+                    new XAttribute("DrawAspect", "Content"),
+                    new XAttribute("ObjectID", objId),
+                    new XAttribute(rNs + "id", "rId11"))));
+
+        var p = new XElement(WordNs + "p",
+            isDisplay
+                ? new XElement(WordNs + "pPr", new XElement(WordNs + "jc", new XAttribute(WordNs + "val", "center")))
+                : null,
+            oleRun);
+
+        var doc = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XProcessingInstruction("mso-application", "progid=\"Word.Document\""),
+            new XElement(PkgNs + "package",
+                new XAttribute(XNamespace.Xmlns + "pkg", PkgNs.NamespaceName),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/_rels/.rels"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-package.relationships+xml"),
+                    new XAttribute(PkgNs + "padding", "512"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(relNs + "Relationships",
+                            new XElement(relNs + "Relationship",
+                                new XAttribute("Id", "rId1"),
+                                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
+                                new XAttribute("Target", "word/document.xml"))))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/_rels/document.xml.rels"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-package.relationships+xml"),
+                    new XAttribute(PkgNs + "padding", "256"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(relNs + "Relationships",
+                            new XElement(relNs + "Relationship",
+                                new XAttribute("Id", "rId10"),
+                                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"),
+                                new XAttribute("Target", "media/image1.png")),
+                            new XElement(relNs + "Relationship",
+                                new XAttribute("Id", "rId11"),
+                                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject"),
+                                new XAttribute("Target", "embeddings/oleObject1.bin"))))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/document.xml"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(WordNs + "document",
+                            new XAttribute(XNamespace.Xmlns + "w", WordNs.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "r", rNs.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "v", vNs.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "o", oNs.NamespaceName),
+                            new XElement(WordNs + "body", p)))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/media/image1.png"),
+                    new XAttribute(PkgNs + "contentType", "image/png"),
+                    new XAttribute(PkgNs + "compression", "store"),
+                    new XElement(PkgNs + "binaryData", Convert.ToBase64String(preview.PngBytes))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/embeddings/oleObject1.bin"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-officedocument.oleObject"),
+                    new XElement(PkgNs + "binaryData", Convert.ToBase64String(oleBytes)))));
+
+        return doc.ToString(SaveOptions.DisableFormatting);
+    }
+
     public static string WrapOmmlInWordDocument(XElement omath, bool isDisplay = false)
     {
+        XNamespace relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
         XElement mathContainer = isDisplay
             ? new XElement(MathNs + "oMathPara", omath)
             : omath;
@@ -114,10 +213,27 @@ public static class WordCliRunner
 
         var doc = new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement(WordNs + "document",
-                new XAttribute(XNamespace.Xmlns + "w", WordNs.NamespaceName),
-                new XAttribute(XNamespace.Xmlns + "m", MathNs.NamespaceName),
-                new XElement(WordNs + "body", p)));
+            new XProcessingInstruction("mso-application", "progid=\"Word.Document\""),
+            new XElement(PkgNs + "package",
+                new XAttribute(XNamespace.Xmlns + "pkg", PkgNs.NamespaceName),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/_rels/.rels"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-package.relationships+xml"),
+                    new XAttribute(PkgNs + "padding", "512"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(relNs + "Relationships",
+                            new XElement(relNs + "Relationship",
+                                new XAttribute("Id", "rId1"),
+                                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
+                                new XAttribute("Target", "word/document.xml"))))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/document.xml"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(WordNs + "document",
+                            new XAttribute(XNamespace.Xmlns + "w", WordNs.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "m", MathNs.NamespaceName),
+                            new XElement(WordNs + "body", p))))));
 
         return doc.ToString(SaveOptions.DisableFormatting);
     }

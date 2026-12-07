@@ -70,8 +70,13 @@ Private Function ReadUtf8Text(ByVal path As String) As String
     stm.Charset = "utf-8"
     stm.Open
     stm.LoadFromFile path
-    ReadUtf8Text = stm.ReadText
+    Dim s As String
+    s = stm.ReadText
     stm.Close
+    If Len(s) > 0 And Left$(s, 1) = ChrW(&HFEFF) Then
+        s = Mid$(s, 2)
+    End If
+    ReadUtf8Text = s
 End Function
 
 Private Sub DeleteIfExists(ByVal path As String)
@@ -135,15 +140,15 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
 End Sub
 
 Public Sub OnInsertInline(control As IRibbonControl)
-    InsertEquationCommon "wordxml", False, False
+    InsertEquationCommon "mathtype-ole", False, False
 End Sub
 
 Public Sub OnInsertDisplay(control As IRibbonControl)
-    InsertEquationCommon "wordxml-display", True, False
+    InsertEquationCommon "mathtype-ole-display", True, False
 End Sub
 
 Public Sub OnInsertRightNumbered(control As IRibbonControl)
-    InsertEquationCommon "wordxml", False, True
+    InsertEquationCommon "mathtype-ole", False, True
 End Sub
 
 Public Sub OnEditSelected(control As IRibbonControl)
@@ -157,22 +162,26 @@ Public Sub OnEditSelected(control As IRibbonControl)
     outFile = GetTempFile(".xml")
 
     Dim targetRange As Range
-    If Selection.OMaths.Count > 0 Then
-        Set targetRange = Selection.OMaths(1).Range
-        WriteUtf8Text inFile, targetRange.WordOpenXML
-    ElseIf Selection.InlineShapes.Count > 0 Then
+    Dim outFormat As String
+    If Selection.InlineShapes.Count > 0 Then
         Set targetRange = Selection.InlineShapes(1).Range
         WriteUtf8Text inFile, targetRange.WordOpenXML
+        outFormat = "mathtype-ole"
+    ElseIf Selection.OMaths.Count > 0 Then
+        Set targetRange = Selection.OMaths(1).Range
+        WriteUtf8Text inFile, targetRange.WordOpenXML
+        outFormat = "wordxml"
     ElseIf Len(Selection.WordOpenXML) > 0 Then
         Set targetRange = Selection.Range
         WriteUtf8Text inFile, targetRange.WordOpenXML
+        outFormat = "mathtype-ole"
     Else
-        MsgBox "Please select an equation (OMML, MathType OLE, or SVG) first.", vbInformation, "OpenMathTool"
+        MsgBox "Please select an equation (MathType OLE, OMML, or SVG) first.", vbInformation, "OpenMathTool"
         Exit Sub
     End If
 
     Dim cmd As String
-    cmd = """" & exe & """ --edit-file """ & inFile & """ --out-file """ & outFile & """ --format wordxml"
+    cmd = """" & exe & """ --edit-file """ & inFile & """ --out-file """ & outFile & """ --format " & outFormat
     RunAndWait cmd, 1
 
     Dim fso As Object

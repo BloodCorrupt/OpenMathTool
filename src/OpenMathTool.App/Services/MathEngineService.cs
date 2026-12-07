@@ -128,6 +128,8 @@ public sealed class MathEngineService : IMathEngineService
             "omml" => ToOmml(root),
             "wordxml" => WordCliRunner.WrapOmmlInWordDocument(XElement.Parse(ToOmml(root))),
             "wordxml-display" => WordCliRunner.WrapOmmlInWordDocument(XElement.Parse(ToOmml(root)), isDisplay: true),
+            "mathtype-ole" => WordCliRunner.WrapMathTypeOleInWordDocument(ToCoreNode(root)),
+            "mathtype-ole-display" => WordCliRunner.WrapMathTypeOleInWordDocument(ToCoreNode(root), isDisplay: true),
             "mml" or "mathml" => ToMathMl(root),
             "svg" => ToSvg(root),
             "tex" or "latex" => ToLatex(root),
