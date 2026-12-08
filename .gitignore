@@ -485,3 +485,4 @@ dist/
 .stage_payload/
 .stage_packed/
 src/OpenMathTool.Installer/payload.zip
+*.docx
