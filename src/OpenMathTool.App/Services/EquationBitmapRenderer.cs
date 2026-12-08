@@ -228,6 +228,12 @@ public static class EquationBitmapRenderer
         if (string.IsNullOrEmpty(text))
             return new LayoutBox(2.0, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
 
+        if (string.Equals(fontFamily, "Times New Roman", StringComparison.OrdinalIgnoreCase) &&
+            text.Any(c => c is >= '\u0980' and <= '\u09FF'))
+        {
+            fontFamily = "Nirmala UI";
+        }
+
         using var font = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
         using var fmt = new StringFormat(StringFormat.GenericTypographic)
         {
@@ -236,7 +242,7 @@ public static class EquationBitmapRenderer
         var size = g.MeasureString(text, font, PointF.Empty, fmt);
         double asc = fontSizePt * 0.82;
         double desc = Math.Max(fontSizePt * 0.2, size.Height - asc);
-        return new LayoutBox(Math.Max(2.0, size.Width + 1.0), asc, desc, (gr, x, baseline) =>
+        return new LayoutBox(Math.Max(2.0, size.Width + 2.5), asc, desc, (gr, x, baseline) =>
         {
             using var drawFont = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
             using var drawFmt = new StringFormat(StringFormat.GenericTypographic)

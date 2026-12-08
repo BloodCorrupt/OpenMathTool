@@ -2,26 +2,123 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="OpenMathTool.App.App"
              RequestedThemeVariant="Light">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="StudioAppBg">#F3F5F9</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioSurfaceBg">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioSurfaceAltBg">#F8FAFC</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBorderBrush">#E2E8F0</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioMutedText">#64748B</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioChipBg">#EEF2F6</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBadgeBg">#FEF3C7</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBadgeFg">#92400E</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="StudioAppBg">#0D131C</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioSurfaceBg">#151E2B</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioSurfaceAltBg">#111824</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBorderBrush">#243144</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioMutedText">#94A3B8</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioChipBg">#1E293B</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBadgeBg">#3B2F18</SolidColorBrush>
+          <SolidColorBrush x:Key="StudioBadgeFg">#FCD34D</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
-    <Style Selector="Button.palette-btn">
-      <Setter Property="Padding" Value="8,4" />
-      <Setter Property="MinWidth" Value="48" />
-      <Setter Property="MinHeight" Value="44" />
+
+    <Style Selector="Border.studio-card">
+      <Setter Property="Background" Value="{DynamicResource StudioSurfaceBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+
+    <Style Selector="Button.primary-btn">
+      <Setter Property="Background" Value="#2563EB" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,7" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Button.primary-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1D4ED8" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <Style Selector="Button.studio-btn">
+      <Setter Property="Background" Value="{DynamicResource StudioSurfaceBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style Selector="Button.icon-btn">
+      <Setter Property="Background" Value="{DynamicResource StudioSurfaceBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+
+    <Style Selector="Button.ribbon-tab-btn">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource StudioMutedText}" />
+    </Style>
+    <Style Selector="Button.ribbon-tab-btn.active">
+      <Setter Property="BorderBrush" Value="#2563EB" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.palette-tile">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinWidth" Value="30" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="FontFamily" Value="Cambria Math, Segoe UI Symbol, Segoe UI" />
     </Style>
+    <Style Selector="Button.palette-tile:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StudioChipBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorderBrush}" />
+    </Style>
+
     <Style Selector="Button.toolbar-btn">
-      <Setter Property="Padding" Value="10,5" />
-      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="CornerRadius" Value="6" />
       <Setter Property="FontSize" Value="12" />
     </Style>
-    <Style Selector="Button.subtab-btn">
-      <Setter Property="Padding" Value="8,3" />
-      <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="FontSize" Value="12" />
+
+    <Style Selector="Border.status-chip">
+      <Setter Property="Background" Value="{DynamicResource StudioChipBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="7,2" />
     </Style>
   </Application.Styles>
 </Application>

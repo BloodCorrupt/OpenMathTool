@@ -58,10 +58,12 @@ public sealed class MathCanvasControl : Control
     private LayoutBox? _lastLayout;
     private bool _caretVisible = true;
     private bool _isDragging;
+    private int _tokenCharOffset;
     private readonly DispatcherTimer _caretTimer;
-    private static readonly Typeface MathTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman");
-    private static readonly Typeface MathItalicTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Italic);
-    private static readonly Typeface MathBoldTypeface = new("Cambria Math, Segoe UI Symbol, Times New Roman", FontStyle.Normal, FontWeight.Bold);
+    private static readonly Typeface MathTypeface = new("Times New Roman");
+    private static readonly Typeface MathItalicTypeface = new("Times New Roman", FontStyle.Italic);
+    private static readonly Typeface MathBoldTypeface = new("Times New Roman", FontStyle.Normal, FontWeight.Bold);
+    private static readonly Typeface SymbolTypeface = new("Cambria Math");
     private static readonly IBrush SelectionBrush = new SolidColorBrush(Color.FromArgb(75, 0, 120, 215));
 
     static MathCanvasControl()
@@ -214,7 +216,7 @@ public sealed class MathCanvasControl : Control
             return;
 
         var pt = e.GetPosition(this);
-        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex))
+        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex, out int hitCharOffset))
         {
             if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && ReferenceEquals(hitRow, ActiveRow))
             {
@@ -227,6 +229,7 @@ public sealed class MathCanvasControl : Control
 
             ActiveRow = hitRow;
             CursorIndex = hitIndex;
+            _tokenCharOffset = hitCharOffset;
             _isDragging = true;
             _caretVisible = true;
             CursorMoved?.Invoke(this, (hitRow, hitIndex));
@@ -241,10 +244,11 @@ public sealed class MathCanvasControl : Control
             return;
 
         var pt = e.GetPosition(this);
-        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex) && ReferenceEquals(hitRow, ActiveRow))
+        if (HitTestRow(_lastLayout, pt, out var hitRow, out int hitIndex, out _) && ReferenceEquals(hitRow, ActiveRow))
         {
             if (hitIndex != CursorIndex)
             {
+                _tokenCharOffset = 0;
                 CursorIndex = hitIndex;
                 CursorMoved?.Invoke(this, (ActiveRow, hitIndex));
                 InvalidateVisual();
@@ -284,9 +288,42 @@ public sealed class MathCanvasControl : Control
                 if (ch == '/') { SpecialKeyAction?.Invoke(this, "frac"); return; }
             }
 
-            // Preserve spaces verbatim in Text mode; in Math mode, ignore bare space unless Text mode
-            if (ch == ' ' && !inTextMode)
+            // Preserve spaces verbatim in Text mode (or inside an existing Text/Indic token); in Math mode, ignore bare space
+            bool prevIsTextOrIndic = idx > 0 && row.Children[idx - 1] is TokenNode pt &&
+                (pt.Kind == TokenKind.Text || pt.Text.Any(IsComplexScriptOrCombining));
+            bool inMiddleOfToken = _tokenCharOffset > 0 && idx < row.Children.Count &&
+                row.Children[idx] is TokenNode midTok && _tokenCharOffset < midTok.Text.Length;
+
+            if (ch == ' ' && !inTextMode && !prevIsTextOrIndic && !inMiddleOfToken)
                 continue;
+
+            if (inMiddleOfToken && idx < row.Children.Count && row.Children[idx] is TokenNode targetMidTok)
+            {
+                targetMidTok.Text = targetMidTok.Text.Insert(_tokenCharOffset, ch.ToString());
+                _tokenCharOffset++;
+                if (_tokenCharOffset >= targetMidTok.Text.Length)
+                {
+                    idx++;
+                    _tokenCharOffset = 0;
+                }
+                continue;
+            }
+
+            bool shouldCoalesce = inTextMode || IsComplexScriptOrCombining(ch) || prevIsTextOrIndic;
+
+            if (shouldCoalesce && idx > 0 && row.Children[idx - 1] is TokenNode prevTok &&
+                prevTok.Size == CurrentSize &&
+                (prevTok.FontFamily == CurrentFontFamily || (string.IsNullOrEmpty(prevTok.FontFamily) && string.IsNullOrEmpty(CurrentFontFamily))) &&
+                (prevTok.Kind == TokenKind.Text || IsComplexScriptOrCombining(ch) || prevTok.Text.Any(IsComplexScriptOrCombining)))
+            {
+                if (inTextMode || IsComplexScriptOrCombining(ch))
+                {
+                    prevTok.Kind = TokenKind.Text;
+                    prevTok.Style = EditorStyleKind.Text;
+                }
+                prevTok.Text += ch;
+                continue;
+            }
 
             var kind = CurrentStyle switch
             {
@@ -294,7 +331,8 @@ public sealed class MathCanvasControl : Control
                 EditorStyleKind.Function => TokenKind.Function,
                 EditorStyleKind.Variable => TokenKind.Identifier,
                 EditorStyleKind.GreekSymbol => TokenKind.Symbol,
-                _ => char.IsDigit(ch) ? TokenKind.Number
+                _ => IsComplexScriptOrCombining(ch) ? TokenKind.Text
+                    : char.IsDigit(ch) ? TokenKind.Number
                     : char.IsLetter(ch) ? TokenKind.Identifier
                     : TokenKind.Operator
             };
@@ -303,7 +341,7 @@ public sealed class MathCanvasControl : Control
                 ch.ToString(),
                 kind,
                 CurrentFontFamily,
-                CurrentStyle,
+                kind == TokenKind.Text ? EditorStyleKind.Text : CurrentStyle,
                 CurrentSize,
                 CurrentFontSizePt));
             idx++;
@@ -371,7 +409,11 @@ public sealed class MathCanvasControl : Control
                 else
                 {
                     SelectionAnchor = null;
-                    if (idx > 0)
+                    if (_tokenCharOffset > 0)
+                    {
+                        _tokenCharOffset--;
+                    }
+                    else if (idx > 0)
                     {
                         var prev = row.Children[idx - 1];
                         var childRows = prev.GetChildRows().ToList();
@@ -380,6 +422,12 @@ public sealed class MathCanvasControl : Control
                             var lastChild = childRows[^1];
                             ActiveRow = lastChild;
                             CursorIndex = lastChild.Children.Count;
+                            _tokenCharOffset = 0;
+                        }
+                        else if (prev is TokenNode prevTok && prevTok.Text.Length > 1)
+                        {
+                            CursorIndex = idx - 1;
+                            _tokenCharOffset = prevTok.Text.Length - 1;
                         }
                         else
                         {
@@ -388,6 +436,7 @@ public sealed class MathCanvasControl : Control
                     }
                     else
                     {
+                        _tokenCharOffset = 0;
                         MoveOutLeft(row);
                     }
                 }
@@ -406,7 +455,16 @@ public sealed class MathCanvasControl : Control
                 else
                 {
                     SelectionAnchor = null;
-                    if (idx < row.Children.Count)
+                    if (_tokenCharOffset > 0 && idx < row.Children.Count && row.Children[idx] is TokenNode curTok)
+                    {
+                        _tokenCharOffset++;
+                        if (_tokenCharOffset >= curTok.Text.Length)
+                        {
+                            CursorIndex = idx + 1;
+                            _tokenCharOffset = 0;
+                        }
+                    }
+                    else if (idx < row.Children.Count)
                     {
                         var next = row.Children[idx];
                         var childRows = next.GetChildRows().ToList();
@@ -414,6 +472,11 @@ public sealed class MathCanvasControl : Control
                         {
                             ActiveRow = childRows[0];
                             CursorIndex = 0;
+                            _tokenCharOffset = 0;
+                        }
+                        else if (next is TokenNode nextTok && nextTok.Text.Length > 1)
+                        {
+                            _tokenCharOffset = 1;
                         }
                         else
                         {
@@ -422,6 +485,7 @@ public sealed class MathCanvasControl : Control
                     }
                     else
                     {
+                        _tokenCharOffset = 0;
                         MoveOutRight(row);
                     }
                 }
@@ -443,14 +507,35 @@ public sealed class MathCanvasControl : Control
             case Key.Back:
                 if (DeleteSelectionIfAny(row))
                 {
+                    _tokenCharOffset = 0;
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                else if (_tokenCharOffset > 0 && idx < row.Children.Count && row.Children[idx] is TokenNode midBackTok)
+                {
+                    midBackTok.Text = midBackTok.Text.Remove(_tokenCharOffset - 1, 1);
+                    _tokenCharOffset--;
+                    if (midBackTok.Text.Length == 0)
+                    {
+                        row.Children.RemoveAt(idx);
+                        _tokenCharOffset = 0;
+                    }
                     EquationEdited?.Invoke(this, EventArgs.Empty);
                     InvalidateMeasure();
                     InvalidateVisual();
                 }
                 else if (idx > 0)
                 {
-                    row.Children.RemoveAt(idx - 1);
-                    CursorIndex = idx - 1;
+                    if (row.Children[idx - 1] is TokenNode prevTok && prevTok.Text.Length > 1)
+                    {
+                        prevTok.Text = prevTok.Text[..^1];
+                    }
+                    else
+                    {
+                        row.Children.RemoveAt(idx - 1);
+                        CursorIndex = idx - 1;
+                    }
                     EquationEdited?.Invoke(this, EventArgs.Empty);
                     InvalidateMeasure();
                     InvalidateVisual();
@@ -466,13 +551,29 @@ public sealed class MathCanvasControl : Control
             case Key.Delete:
                 if (DeleteSelectionIfAny(row))
                 {
+                    _tokenCharOffset = 0;
+                    EquationEdited?.Invoke(this, EventArgs.Empty);
+                    InvalidateMeasure();
+                    InvalidateVisual();
+                }
+                else if (_tokenCharOffset > 0 && idx < row.Children.Count && row.Children[idx] is TokenNode midDelTok && _tokenCharOffset < midDelTok.Text.Length)
+                {
+                    midDelTok.Text = midDelTok.Text.Remove(_tokenCharOffset, 1);
+                    if (_tokenCharOffset >= midDelTok.Text.Length)
+                    {
+                        CursorIndex = idx + 1;
+                        _tokenCharOffset = 0;
+                    }
                     EquationEdited?.Invoke(this, EventArgs.Empty);
                     InvalidateMeasure();
                     InvalidateVisual();
                 }
                 else if (idx < row.Children.Count)
                 {
-                    row.Children.RemoveAt(idx);
+                    if (row.Children[idx] is TokenNode delTok && delTok.Text.Length > 1)
+                        delTok.Text = delTok.Text[1..];
+                    else
+                        row.Children.RemoveAt(idx);
                     EquationEdited?.Invoke(this, EventArgs.Empty);
                     InvalidateMeasure();
                     InvalidateVisual();
@@ -482,6 +583,7 @@ public sealed class MathCanvasControl : Control
 
             case Key.Home:
                 if (shift) SelectionAnchor ??= idx; else SelectionAnchor = null;
+                _tokenCharOffset = 0;
                 CursorIndex = 0;
                 InvalidateVisual();
                 e.Handled = true;
@@ -489,6 +591,7 @@ public sealed class MathCanvasControl : Control
 
             case Key.End:
                 if (shift) SelectionAnchor ??= idx; else SelectionAnchor = null;
+                _tokenCharOffset = 0;
                 CursorIndex = row.Children.Count;
                 InvalidateVisual();
                 e.Handled = true;
@@ -625,17 +728,17 @@ public sealed class MathCanvasControl : Control
                 double effSize = EffectiveTokenFontSize(tok, fontSize);
                 var ft = CreateFormattedText(tok, effSize, Brushes.Black);
                 double w = Math.Max(ft.WidthIncludingTrailingWhitespace, tok.Text == " " ? effSize * 0.32 : 1);
-                double pad = tok.Kind == TokenKind.Operator ? effSize * 0.14 : (tok.Kind == TokenKind.Text ? 0 : 1);
+                double pad = tok.Kind == TokenKind.Operator ? effSize * 0.14 : (tok.Kind == TokenKind.Text ? effSize * 0.08 : 1);
                 return new MeasuredSize(w + pad * 2, ft.Height, ft.Baseline);
             }
 
             case FractionNode frac:
             {
-                double subSize = fontSize * 0.78;
+                double subSize = fontSize * 0.95;
                 var num = MeasureNode(frac.Numerator, subSize);
                 var den = MeasureNode(frac.Denominator, subSize);
-                double w = Math.Max(num.Width, den.Width) + fontSize * 0.35;
-                double gap = fontSize * 0.18;
+                double w = Math.Max(num.Width, den.Width) + fontSize * 0.30;
+                double gap = fontSize * 0.16;
                 double h = num.Height + gap + den.Height;
                 double baseline = num.Height + gap * 0.5 + fontSize * 0.28;
                 return new MeasuredSize(w, h, baseline);
@@ -644,23 +747,23 @@ public sealed class MathCanvasControl : Control
             case RadicalNode rad:
             {
                 var body = MeasureNode(rad.Radicand, fontSize);
-                double surdW = fontSize * 0.65;
+                double surdW = fontSize * 0.52;
                 double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
-                double w = Math.Max(surdW, idxW + fontSize * 0.2) + body.Width + fontSize * 0.18;
-                double topPad = fontSize * 0.22;
+                double w = Math.Max(surdW, idxW + fontSize * 0.2) + body.Width + fontSize * 0.14;
+                double topPad = fontSize * 0.16;
                 return new MeasuredSize(w, body.Height + topPad, body.Baseline + topPad);
             }
 
             case ScriptNode scr:
             {
                 var baseM = MeasureNode(scr.Base, fontSize);
-                double subSize = fontSize * 0.65;
+                double subSize = fontSize * 0.62;
                 var supM = scr.Superscript is not null ? MeasureNode(scr.Superscript, subSize) : new MeasuredSize(0, 0, 0);
                 var subM = scr.Subscript is not null ? MeasureNode(scr.Subscript, subSize) : new MeasuredSize(0, 0, 0);
                 double rightW = Math.Max(supM.Width, subM.Width);
-                double supLift = scr.Superscript is not null ? supM.Height * 0.55 : 0;
-                double subDrop = scr.Subscript is not null ? subM.Height * 0.45 : 0;
-                return new MeasuredSize(baseM.Width + rightW + 2, baseM.Height + supLift + subDrop, baseM.Baseline + supLift);
+                double supLift = scr.Superscript is not null ? supM.Height * 0.42 : 0;
+                double subDrop = scr.Subscript is not null ? subM.Height * 0.40 : 0;
+                return new MeasuredSize(baseM.Width + rightW + 1, baseM.Height + supLift + subDrop, baseM.Baseline + supLift);
             }
 
             case LargeOpNode op:
@@ -670,7 +773,8 @@ public sealed class MathCanvasControl : Control
                 double limSize = fontSize * 0.62;
                 var upM = op.UpperLimit is not null ? MeasureNode(op.UpperLimit, limSize) : new MeasuredSize(0, 0, 0);
                 var loM = op.LowerLimit is not null ? MeasureNode(op.LowerLimit, limSize) : new MeasuredSize(0, 0, 0);
-                var bodyM = MeasureNode(op.Body, fontSize);
+                bool hasBody = op.Body.Children.Count > 0 || !HasFollowingSibling(op);
+                var bodyM = hasBody ? MeasureNode(op.Body, fontSize) : new MeasuredSize(0, 0, 0);
 
                 double opColW = Math.Max(opFt.Width, Math.Max(upM.Width, loM.Width));
                 double opColH = opFt.Height + (op.UpperLimit is not null ? upM.Height : 0) + (op.LowerLimit is not null ? loM.Height : 0);
@@ -678,7 +782,8 @@ public sealed class MathCanvasControl : Control
 
                 double maxAsc = Math.Max(opBaseline, bodyM.Baseline);
                 double maxDesc = Math.Max(opColH - opBaseline, bodyM.Height - bodyM.Baseline);
-                return new MeasuredSize(opColW + fontSize * 0.2 + bodyM.Width, maxAsc + maxDesc, maxAsc);
+                double bodyGap = hasBody ? fontSize * 0.2 : fontSize * 0.12;
+                return new MeasuredSize(opColW + bodyGap + bodyM.Width, maxAsc + maxDesc, maxAsc);
             }
 
             case FenceNode fn:
@@ -760,12 +865,12 @@ public sealed class MathCanvasControl : Control
 
             case FractionNode frac:
             {
-                double subSize = fontSize * 0.78;
+                double subSize = fontSize * 0.95;
                 var numM = MeasureNode(frac.Numerator, subSize);
                 var denM = MeasureNode(frac.Denominator, subSize);
                 double numX = x + (m.Width - numM.Width) / 2.0;
                 double denX = x + (m.Width - denM.Width) / 2.0;
-                double denY = y + numM.Height + fontSize * 0.18;
+                double denY = y + numM.Height + fontSize * 0.16;
                 children.Add(ArrangeNode(frac.Numerator, numX, y, subSize));
                 children.Add(ArrangeNode(frac.Denominator, denX, denY, subSize));
                 return new LayoutBox(frac, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
@@ -773,22 +878,22 @@ public sealed class MathCanvasControl : Control
 
             case RadicalNode rad:
             {
-                double surdW = fontSize * 0.65;
+                double surdW = fontSize * 0.52;
                 double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
                 double prefixW = Math.Max(surdW, idxW + fontSize * 0.2);
                 if (rad.Index is not null)
                     children.Add(ArrangeNode(rad.Index, x + 2, y + 2, fontSize * 0.55));
-                children.Add(ArrangeNode(rad.Radicand, x + prefixW + fontSize * 0.08, y + fontSize * 0.22, fontSize));
+                children.Add(ArrangeNode(rad.Radicand, x + prefixW + fontSize * 0.06, y + fontSize * 0.16, fontSize));
                 return new LayoutBox(rad, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
             }
 
             case ScriptNode scr:
             {
                 var baseM = MeasureNode(scr.Base, fontSize);
-                double subSize = fontSize * 0.65;
+                double subSize = fontSize * 0.62;
                 double baseY = y + (m.Baseline - baseM.Baseline);
                 children.Add(ArrangeNode(scr.Base, x, baseY, fontSize));
-                double rx = x + baseM.Width + 2;
+                double rx = x + baseM.Width + 1;
                 if (scr.Superscript is not null)
                     children.Add(ArrangeNode(scr.Superscript, rx, y, subSize));
                 if (scr.Subscript is not null)
@@ -806,7 +911,8 @@ public sealed class MathCanvasControl : Control
                 double limSize = fontSize * 0.62;
                 var upM = op.UpperLimit is not null ? MeasureNode(op.UpperLimit, limSize) : new MeasuredSize(0, 0, 0);
                 var loM = op.LowerLimit is not null ? MeasureNode(op.LowerLimit, limSize) : new MeasuredSize(0, 0, 0);
-                var bodyM = MeasureNode(op.Body, fontSize);
+                bool hasBody = op.Body.Children.Count > 0 || !HasFollowingSibling(op);
+                var bodyM = hasBody ? MeasureNode(op.Body, fontSize) : new MeasuredSize(0, 0, 0);
                 double opColW = Math.Max(opFt.Width, Math.Max(upM.Width, loM.Width));
 
                 double opTop = y + (m.Baseline - ((op.UpperLimit is not null ? upM.Height : 0) + opFt.Baseline));
@@ -816,7 +922,8 @@ public sealed class MathCanvasControl : Control
                     children.Add(ArrangeNode(op.LowerLimit, x + (opColW - loM.Width) / 2.0,
                         opTop + (op.UpperLimit is not null ? upM.Height : 0) + opFt.Height, limSize));
 
-                children.Add(ArrangeNode(op.Body, x + opColW + fontSize * 0.2, y + (m.Baseline - bodyM.Baseline), fontSize));
+                if (hasBody)
+                    children.Add(ArrangeNode(op.Body, x + opColW + fontSize * 0.2, y + (m.Baseline - bodyM.Baseline), fontSize));
                 return new LayoutBox(op, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
             }
 
@@ -903,6 +1010,26 @@ public sealed class MathCanvasControl : Control
                     double caretX = row.Children.Count == 0
                         ? box.Bounds.X + box.Bounds.Width / 2.0
                         : box.CaretPositions[cIdx].X;
+
+                    if (_tokenCharOffset > 0 && cIdx < row.Children.Count && cIdx < box.Children.Count &&
+                        row.Children[cIdx] is TokenNode caretTok && _tokenCharOffset < caretTok.Text.Length)
+                    {
+                        var childBox = box.Children[cIdx];
+                        double fs = EffectiveTokenFontSize(caretTok, BaseFontSize * EstimateScale(childBox));
+                        var prefixTok = new TokenNode(
+                            caretTok.Text[.._tokenCharOffset],
+                            caretTok.Kind,
+                            caretTok.FontFamily,
+                            caretTok.Style,
+                            caretTok.Size,
+                            caretTok.FontSizePt,
+                            caretTok.IsBold,
+                            caretTok.IsItalic);
+                        var prefixFt = CreateFormattedText(prefixTok, fs, fg);
+                        double tokDrawX = caretTok.Kind == TokenKind.Text ? childBox.Bounds.X + fs * 0.08 : childBox.Bounds.X;
+                        caretX = tokDrawX + prefixFt.WidthIncludingTrailingWhitespace;
+                    }
+
                     var caretPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 120, 215)), 2.0);
                     ctx.DrawLine(caretPen,
                         new Point(caretX, box.Bounds.Y + 2),
@@ -915,7 +1042,9 @@ public sealed class MathCanvasControl : Control
             {
                 double fs = EffectiveTokenFontSize(tok, BaseFontSize * EstimateScale(box));
                 var ft = CreateFormattedText(tok, fs, fg);
-                double drawX = box.Bounds.X + (box.Bounds.Width - ft.Width) / 2.0;
+                double drawX = tok.Kind == TokenKind.Text
+                    ? box.Bounds.X + fs * 0.08
+                    : box.Bounds.X + (box.Bounds.Width - ft.Width) / 2.0;
                 double drawY = box.Bounds.Y + (box.Bounds.Height - ft.Height) / 2.0;
                 ctx.DrawText(ft, new Point(drawX, drawY));
                 break;
@@ -962,8 +1091,17 @@ public sealed class MathCanvasControl : Control
             {
                 double opFont = BaseFontSize * 1.55;
                 var opFt = CreateFormattedText(op.OperatorSymbol, opFont, TokenKind.Operator, fg);
-                var bodyBox = box.Children[^1];
-                double opX = box.Bounds.X + Math.Max(0, (bodyBox.Bounds.X - box.Bounds.X - opFt.Width - 6) / 2.0);
+                bool hasBody = op.Body.Children.Count > 0 || !HasFollowingSibling(op);
+                double opX = box.Bounds.X + 2;
+                if (hasBody && box.Children.Count > 0)
+                {
+                    var bodyBox = box.Children[^1];
+                    opX = box.Bounds.X + Math.Max(0, (bodyBox.Bounds.X - box.Bounds.X - opFt.Width - 6) / 2.0);
+                }
+                else
+                {
+                    opX = box.Bounds.X + Math.Max(0, (box.Bounds.Width - opFt.Width) / 2.0);
+                }
                 double opY = box.BaselineY - opFt.Baseline;
                 ctx.DrawText(opFt, new Point(opX, opY));
                 foreach (var child in box.Children)
@@ -975,7 +1113,7 @@ public sealed class MathCanvasControl : Control
             {
                 DrawLayout(ctx, box.Children[0], fg);
                 DrawStretchyDelimiter(ctx, fn.OpenDelimiter, box.Bounds.X + 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
-                DrawStretchyDelimiter(ctx, fn.CloseDelimiter, box.Bounds.Right - 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, fn.CloseDelimiter, box.Bounds.Right - 12, box.Bounds.Top, box.Bounds.Height, pen, fg);
                 break;
             }
 
@@ -1037,18 +1175,39 @@ public sealed class MathCanvasControl : Control
         ctx.DrawText(ft, new Point(x, top + (height - ft.Height) / 2.0));
     }
 
+    private static bool HasFollowingSibling(EditorMathNode node)
+    {
+        if (node.Parent is not RowNode parent)
+            return false;
+        int idx = parent.Children.IndexOf(node);
+        return idx >= 0 && idx < parent.Children.Count - 1;
+    }
+
     private double EstimateScale(LayoutBox box)
     {
         double scale = 1.0;
+        var prev = box.Node;
         var curr = box.Node.Parent;
         while (curr is not null)
         {
-            if (curr is FractionNode) scale *= 0.78;
-            else if (curr is ScriptNode s && !ReferenceEquals(s.Base, box.Node)) scale *= 0.65;
+            if (curr is FractionNode) scale *= 0.95;
+            else if (curr is ScriptNode s && !ReferenceEquals(s.Base, prev)) scale *= 0.62;
             else if (curr is MatrixNode) scale *= 0.85;
+            prev = curr;
             curr = curr.Parent;
         }
         return Math.Max(0.45, scale);
+    }
+
+    private static bool IsComplexScriptOrCombining(char ch)
+    {
+        if (ch is >= '\u0900' and <= '\u0DFF')
+            return true;
+
+        return CharUnicodeInfo.GetUnicodeCategory(ch) is
+            UnicodeCategory.NonSpacingMark or
+            UnicodeCategory.SpacingCombiningMark or
+            UnicodeCategory.EnclosingMark;
     }
 
     private static FormattedText CreateFormattedText(TokenNode tok, double fontSize, IBrush brush)
@@ -1074,31 +1233,51 @@ public sealed class MathCanvasControl : Control
                 : FontWeight.Normal
         };
 
-        Typeface typeface = !string.IsNullOrWhiteSpace(tok.FontFamily)
-            ? new Typeface(tok.FontFamily, fontStyle, fontWeight)
-            : tok.Kind == TokenKind.Text
-                ? new Typeface("Segoe UI, Nirmala UI, Vrinda, Arial", fontStyle, fontWeight)
-                : new Typeface("Cambria Math, Segoe UI Symbol, Times New Roman", fontStyle, fontWeight);
+        string resolvedFont;
+        if (!string.IsNullOrWhiteSpace(tok.FontFamily))
+        {
+            resolvedFont = tok.FontFamily;
+        }
+        else if (tok.Text.Any(c => c is >= '\u0980' and <= '\u09FF'))
+        {
+            resolvedFont = "Nirmala UI";
+        }
+        else if (tok.Kind == TokenKind.Text)
+        {
+            resolvedFont = "Times New Roman";
+        }
+        else if (tok.Text.Any(c => c is >= '\u2190' and <= '\u2BFF'))
+        {
+            resolvedFont = "Cambria Math";
+        }
+        else
+        {
+            resolvedFont = "Times New Roman";
+        }
+
+        var typeface = new Typeface(resolvedFont, fontStyle, fontWeight);
 
         return new FormattedText(tok.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
     }
 
     private static FormattedText CreateFormattedText(string text, double fontSize, TokenKind kind, IBrush brush)
     {
-        var typeface = kind switch
-        {
-            TokenKind.Identifier => MathItalicTypeface,
-            TokenKind.Function => MathBoldTypeface,
-            _ => MathTypeface
-        };
+        var typeface = text.Any(c => c is >= '\u2190' and <= '\u2BFF')
+            ? SymbolTypeface
+            : kind switch
+            {
+                TokenKind.Identifier => MathItalicTypeface,
+                TokenKind.Function => MathBoldTypeface,
+                _ => MathTypeface
+            };
         return new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
     }
 
-    private static bool HitTestRow(LayoutBox box, Point pt, out RowNode row, out int index)
+    private bool HitTestRow(LayoutBox box, Point pt, out RowNode row, out int index, out int charOffset)
     {
         foreach (var child in box.Children)
         {
-            if (child.Bounds.Contains(pt) && HitTestRow(child, pt, out row, out index))
+            if (child.Bounds.Contains(pt) && HitTestRow(child, pt, out row, out index, out charOffset))
                 return true;
         }
 
@@ -1106,6 +1285,50 @@ public sealed class MathCanvasControl : Control
         {
             row = r;
             index = r.Children.Count;
+            charOffset = 0;
+
+            for (int i = 0; i < r.Children.Count && i < box.Children.Count; i++)
+            {
+                if (r.Children[i] is TokenNode tok && tok.Text.Length > 1 && box.Children[i].Bounds.Contains(pt))
+                {
+                    var childBox = box.Children[i];
+                    double fs = EffectiveTokenFontSize(tok, BaseFontSize * EstimateScale(childBox));
+                    double bestDist = double.MaxValue;
+                    int bestChar = 0;
+                    for (int k = 0; k <= tok.Text.Length; k++)
+                    {
+                        var prefixTok = new TokenNode(
+                            tok.Text[..k],
+                            tok.Kind,
+                            tok.FontFamily,
+                            tok.Style,
+                            tok.Size,
+                            tok.FontSizePt,
+                            tok.IsBold,
+                            tok.IsItalic);
+                        double w = k == 0 ? 0 : CreateFormattedText(prefixTok, fs, Brushes.Black).WidthIncludingTrailingWhitespace;
+                        double d = Math.Abs(pt.X - (childBox.Bounds.X + w));
+                        if (d < bestDist)
+                        {
+                            bestDist = d;
+                            bestChar = k;
+                        }
+                    }
+
+                    if (bestChar >= tok.Text.Length)
+                    {
+                        index = i + 1;
+                        charOffset = 0;
+                    }
+                    else
+                    {
+                        index = i;
+                        charOffset = bestChar;
+                    }
+                    return true;
+                }
+            }
+
             if (box.CaretPositions is not null && box.CaretPositions.Count > 0)
             {
                 double bestDist = double.MaxValue;
@@ -1124,6 +1347,7 @@ public sealed class MathCanvasControl : Control
 
         row = null!;
         index = 0;
+        charOffset = 0;
         return false;
     }
 }

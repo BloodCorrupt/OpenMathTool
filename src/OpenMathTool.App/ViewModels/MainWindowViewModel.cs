@@ -6,7 +6,7 @@ using OpenMathTool.App.Services;
 
 namespace OpenMathTool.App.ViewModels;
 
-public sealed class MainWindowViewModel : ObservableObject
+public sealed partial class MainWindowViewModel : ObservableObject
 {
     private readonly IMathEngineService _engine;
     private readonly UndoRedoManager _undoRedo = new();
@@ -43,14 +43,12 @@ public sealed class MainWindowViewModel : ObservableObject
             _currentFilePath = cliOptions.EditFile;
             _statusMessage = $"Editing {Path.GetFileName(cliOptions.EditFile)} ({cliOptions.Format.ToUpperInvariant()})";
         }
-        else if (cliOptions.StartBlank || cliOptions.IsIpcEditMode)
-        {
-            _rootNode = new RowNode();
-            _statusMessage = cliOptions.IsIpcEditMode ? "New Word Equation — click Save & Return to Word" : "Ready";
-        }
         else
         {
-            _rootNode = CreateQuadraticDemo();
+            _rootNode = new RowNode();
+            _statusMessage = cliOptions.IsIpcEditMode
+                ? "New Word Equation — click Save & Return to Word"
+                : "Ready";
         }
 
         _activeRow = _rootNode;
@@ -59,6 +57,7 @@ public sealed class MainWindowViewModel : ObservableObject
         UndoCommand = new RelayCommand(Undo, () => _undoRedo.CanUndo);
         RedoCommand = new RelayCommand(Redo, () => _undoRedo.CanRedo);
         ClearCommand = new RelayCommand(ClearEquation);
+        InsertSampleCommand = new RelayCommand(LoadSampleFormula);
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         ZoomInCommand = new RelayCommand(() => CanvasFontSize = Math.Min(64, CanvasFontSize + 4));
         ZoomOutCommand = new RelayCommand(() => CanvasFontSize = Math.Max(16, CanvasFontSize - 4));
@@ -67,7 +66,9 @@ public sealed class MainWindowViewModel : ObservableObject
 
         BuildQuickAccessPalette();
         BuildRibbonPalettes();
+        InitializeStudio();
         SyncCodeFromAst();
+        UpdateWordPreview();
     }
 
     public event EventHandler? CanvasRefreshRequested;
@@ -148,7 +149,11 @@ public sealed class MainWindowViewModel : ObservableObject
     public double CanvasFontSize
     {
         get => _canvasFontSize;
-        set => SetProperty(ref _canvasFontSize, value);
+        set
+        {
+            if (SetProperty(ref _canvasFontSize, value))
+                OnPropertyChanged(nameof(ZoomPercentLabel));
+        }
     }
 
     public bool IsDarkTheme
@@ -230,6 +235,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand UndoCommand { get; }
     public RelayCommand RedoCommand { get; }
     public RelayCommand ClearCommand { get; }
+    public RelayCommand InsertSampleCommand { get; }
     public RelayCommand ToggleThemeCommand { get; }
     public RelayCommand ZoomInCommand { get; }
     public RelayCommand ZoomOutCommand { get; }
@@ -239,6 +245,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public void NotifyCanvasEdited()
     {
         SyncCodeFromAst();
+        UpdateWordPreview();
         UndoCommand.RaiseCanExecuteChanged();
         RedoCommand.RaiseCanExecuteChanged();
     }
@@ -402,13 +409,16 @@ public sealed class MainWindowViewModel : ObservableObject
                 }
                 else
                 {
-                    foreach (var n in slice.OfType<TokenNode>())
+                    foreach (var n in slice)
                     {
-                        n.Kind = TokenKind.Text;
-                        n.Style = EditorStyleKind.Text;
-                        if (fontFamily is not null) n.FontFamily = fontFamily;
-                        if (isBold is not null) n.IsBold = isBold;
-                        if (isItalic is not null) n.IsItalic = isItalic;
+                        ApplyToSubtree(n, t =>
+                        {
+                            t.Kind = TokenKind.Text;
+                            t.Style = EditorStyleKind.Text;
+                            if (fontFamily is not null) t.FontFamily = fontFamily;
+                            if (isBold is not null) t.IsBold = isBold;
+                            if (isItalic is not null) t.IsItalic = isItalic;
+                        });
                     }
                 }
             }
@@ -416,7 +426,7 @@ public sealed class MainWindowViewModel : ObservableObject
             {
                 for (int i = start; i < end; i++)
                 {
-                    if (ActiveRow.Children[i] is TokenNode t)
+                    ApplyToSubtree(ActiveRow.Children[i], t =>
                     {
                         t.Style = style;
                         t.Kind = style switch
@@ -429,12 +439,17 @@ public sealed class MainWindowViewModel : ObservableObject
                         if (fontFamily is not null) t.FontFamily = fontFamily;
                         if (isBold is not null) t.IsBold = isBold;
                         if (isItalic is not null) t.IsItalic = isItalic;
-                    }
+                    });
                 }
             }
 
             SyncCodeFromAst();
+            UpdateWordPreview();
             CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        }
+        else if (fontFamily is not null)
+        {
+            UpdateWordPreview();
         }
 
         StatusMessage = $"Style: {style}" + (fontFamily is not null ? $" ({fontFamily})" : string.Empty);
@@ -450,17 +465,60 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             for (int i = start; i < end; i++)
             {
-                if (ActiveRow.Children[i] is TokenNode t)
+                ApplyToSubtree(ActiveRow.Children[i], t =>
                 {
                     t.Size = size;
                     t.FontSizePt = fontSizePt;
-                }
+                });
             }
             SyncCodeFromAst();
+            UpdateWordPreview();
             CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
         }
 
         StatusMessage = fontSizePt is > 0 ? $"Size: {fontSizePt:0.#}pt" : $"Size: {size}";
+    }
+
+    private static void ApplyToSubtree(EditorMathNode node, Action<TokenNode> apply)
+    {
+        switch (node)
+        {
+            case TokenNode t:
+                apply(t);
+                break;
+            case RowNode r:
+                foreach (var c in r.Children)
+                    ApplyToSubtree(c, apply);
+                break;
+            case FractionNode f:
+                ApplyToSubtree(f.Numerator, apply);
+                ApplyToSubtree(f.Denominator, apply);
+                break;
+            case RadicalNode rad:
+                ApplyToSubtree(rad.Radicand, apply);
+                if (rad.Index is not null) ApplyToSubtree(rad.Index, apply);
+                break;
+            case ScriptNode sc:
+                ApplyToSubtree(sc.Base, apply);
+                if (sc.Subscript is not null) ApplyToSubtree(sc.Subscript, apply);
+                if (sc.Superscript is not null) ApplyToSubtree(sc.Superscript, apply);
+                break;
+            case LargeOpNode op:
+                if (op.LowerLimit is not null) ApplyToSubtree(op.LowerLimit, apply);
+                if (op.UpperLimit is not null) ApplyToSubtree(op.UpperLimit, apply);
+                if (op.Body is not null) ApplyToSubtree(op.Body, apply);
+                break;
+            case FenceNode fn:
+                ApplyToSubtree(fn.Content, apply);
+                break;
+            case MatrixNode mat:
+                foreach (var cell in mat.Cells)
+                    ApplyToSubtree(cell, apply);
+                break;
+            case AccentNode acc:
+                ApplyToSubtree(acc.Base, apply);
+                break;
+        }
     }
 
     public void AdjustSelectionSize(double deltaPt)
@@ -989,14 +1047,22 @@ public sealed class MainWindowViewModel : ObservableObject
         foreach (var it in list) ActiveStructureItems.Add(it);
     }
 
+    public void LoadSampleFormula()
+    {
+        PushUndoSnapshot();
+        var sample = CreateQuadraticDemo();
+        RootNode = sample;
+        ActiveRow = sample;
+        CursorIndex = sample.Children.Count;
+        SelectionAnchor = null;
+        NotifyCanvasEdited();
+        CanvasRefreshRequested?.Invoke(this, EventArgs.Empty);
+        StatusMessage = "Loaded sample formula";
+    }
+
     private static RowNode CreateQuadraticDemo()
     {
         var root = new RowNode();
-        root.AddChild(new TokenNode(
-            "দ্বিঘাত সূত্র: ",
-            TokenKind.Text,
-            fontFamily: "Nirmala UI",
-            style: EditorStyleKind.Text));
         root.AddChild(new TokenNode("x", TokenKind.Identifier));
         root.AddChild(new TokenNode("=", TokenKind.Operator));
 

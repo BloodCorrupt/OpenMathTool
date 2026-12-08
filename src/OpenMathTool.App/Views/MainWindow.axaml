@@ -5,124 +5,202 @@
         xmlns:ctrl="using:OpenMathTool.App.Controls"
         x:Class="OpenMathTool.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="OpenMathTool — Equation Editor"
-        Width="1220"
-        Height="760"
-        MinWidth="860"
-        MinHeight="560"
-        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+        Title="OpenMathTool — Equation Studio"
+        Width="1060"
+        Height="640"
+        MinWidth="760"
+        MinHeight="480"
+        Background="{DynamicResource StudioAppBg}"
         WindowStartupLocation="CenterScreen">
 
-  <DockPanel Background="{DynamicResource SystemRegionBrush}">
-    <!-- 1:1 MathType Menu Bar -->
-    <Menu DockPanel.Dock="Top" FontSize="12">
-      <MenuItem Header="_File">
-        <MenuItem Header="_New" Command="{Binding ClearCommand}" InputGesture="Ctrl+N" />
-        <MenuItem Header="_Open..." Click="OnOpenFileClick" InputGesture="Ctrl+O" />
-        <MenuItem Header="_Save" Click="OnQuickSaveClick" InputGesture="Ctrl+S" />
-        <MenuItem Header="Save _As..." Click="OnSaveFileClick" />
-        <Separator IsVisible="{Binding IsIpcEditMode}" />
-        <MenuItem Header="Save &amp; Return to _Word" Click="OnSaveAndReturnWordClick" IsVisible="{Binding IsIpcEditMode}" />
-        <Separator />
-        <MenuItem Header="E_xit" Click="OnExitClick" />
-      </MenuItem>
+  <DockPanel Background="{DynamicResource StudioAppBg}">
 
-      <MenuItem Header="_Edit">
-        <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z" />
-        <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y" />
-        <Separator />
-        <MenuItem Header="Cu_t" Click="OnCutClick" InputGesture="Ctrl+X" />
-        <MenuItem Header="_Copy" Click="OnCopyClick" InputGesture="Ctrl+C" />
-        <MenuItem Header="_Paste" Click="OnPasteClick" InputGesture="Ctrl+V" />
-        <MenuItem Header="C_lear" Command="{Binding ClearCommand}" />
-        <Separator />
-        <MenuItem Header="Insert _Symbol..." Click="OnInsertSymbolClick" />
-        <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGesture="Ctrl+A" />
-      </MenuItem>
-
-      <MenuItem Header="_View">
-        <MenuItem Header="Zoom _In" Command="{Binding ZoomInCommand}" />
-        <MenuItem Header="Zoom _Out" Command="{Binding ZoomOutCommand}" />
-        <Separator />
-        <MenuItem Header="Toggle _Dark / Light Theme" Command="{Binding ToggleThemeCommand}" />
-        <MenuItem Header="Toggle _Code Pane" Click="OnToggleCodePaneClick" />
-      </MenuItem>
-
-      <MenuItem Header="_Style">
-        <MenuItem Header="_Math" Tag="Math" Click="OnStyleMenuClick" InputGesture="Ctrl+OemPlus" />
-        <MenuItem Header="_Text (Preserves Spaces)" Tag="Text" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+E" />
-        <MenuItem Header="_Function" Tag="Function" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+F" />
-        <MenuItem Header="_Variable" Tag="Variable" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+V" />
-        <MenuItem Header="_Greek-Symbol" Tag="GreekSymbol" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+G" />
-        <MenuItem Header="Vector-_Matrix" Tag="VectorMatrix" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+B" />
-        <MenuItem Header="User _1" Tag="User1" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+U" />
-        <MenuItem Header="User _2" Tag="User2" Click="OnStyleMenuClick" InputGesture="Ctrl+Alt+Shift+U" />
-        <Separator />
-        <MenuItem Header="_Other... (Font Picker)" Click="OnOtherFontClick" />
-        <MenuItem Header="_Define..." Click="OnDefineStylesClick" />
-      </MenuItem>
-
-      <MenuItem Header="Si_ze">
-        <MenuItem Header="_Full" Tag="Full" Click="OnSizeMenuClick" />
-        <MenuItem Header="_Subscript" Tag="Subscript" Click="OnSizeMenuClick" />
-        <MenuItem Header="Sub-Su_bscript" Tag="SubSubscript" Click="OnSizeMenuClick" />
-        <MenuItem Header="S_ymbol" Tag="Symbol" Click="OnSizeMenuClick" />
-        <MenuItem Header="Sub-Sy_mbol" Tag="SubSymbol" Click="OnSizeMenuClick" />
-        <MenuItem Header="User _1" Tag="User1" Click="OnSizeMenuClick" />
-        <MenuItem Header="User _2" Tag="User2" Click="OnSizeMenuClick" />
-        <MenuItem Header="_Other..." Click="OnOtherSizeClick" />
-        <Separator />
-        <MenuItem Header="Sm_aller" Tag="-2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemComma" />
-        <MenuItem Header="_Larger" Tag="2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemPeriod" />
-        <MenuItem Header="_Reset" Tag="Reset" Click="OnSizeMenuClick" />
-        <Separator />
-        <MenuItem Header="_Define..." Click="OnDefineSizesClick" />
-      </MenuItem>
-
-      <MenuItem Header="_Preferences">
-        <MenuItem Header="_Cut and Copy Preferences..." Tag="Cut and Copy Preferences" Click="OnPreferencesClick" />
-        <MenuItem Header="_Workspace Preferences..." Tag="Workspace Preferences" Click="OnPreferencesClick" />
-        <MenuItem Header="_Object Editing Preferences..." Tag="Object Editing Preferences" Click="OnPreferencesClick" />
-        <MenuItem Header="_Equation Preferences..." Tag="Equation Preferences" Click="OnPreferencesClick" />
-      </MenuItem>
-    </Menu>
-
-    <!-- Top Command Bar -->
+    <!-- 1. Studio Header Bar (BetterMathType-style) -->
     <Border DockPanel.Dock="Top"
-            Padding="10,6"
+            Background="{DynamicResource StudioSurfaceBg}"
+            BorderBrush="{DynamicResource StudioBorderBrush}"
             BorderThickness="0,0,0,1"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            Padding="12,5">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
-          <TextBlock Text="OpenMathTool" FontWeight="Bold" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <Button Classes="toolbar-btn" Content="Open..." Click="OnOpenFileClick" />
-          <Button Classes="toolbar-btn" Content="Save..." Click="OnSaveFileClick" />
-          <Button Classes="toolbar-btn" Content="Clear" Command="{Binding ClearCommand}" />
-          <Separator Width="1" Margin="4,2" />
-          <Button Classes="toolbar-btn" Content="Undo" Command="{Binding UndoCommand}" />
-          <Button Classes="toolbar-btn" Content="Redo" Command="{Binding RedoCommand}" />
-          <Separator Width="1" Margin="4,2" />
-          <Button Classes="toolbar-btn" Content="Convert Selection → Text" Tag="Text" Click="OnStyleMenuClick"
-                  ToolTip.Tip="Convert selection to space-preserving Text mode (Ctrl+Shift+E)" />
-          <Button Classes="toolbar-btn" Content="Font..." Click="OnOtherFontClick"
-                  ToolTip.Tip="Choose any system or Bangla font for selection" />
+        <!-- Brand + Document Pill -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <Border Background="#1E3A8A" CornerRadius="8" Width="32" Height="32">
+            <TextBlock Text="Σ" Foreground="#FFFFFF" FontWeight="Bold" FontSize="18"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="-1">
+            <TextBlock Text="OpenMathTool" FontWeight="Bold" FontSize="14.5" />
+            <TextBlock Text="EQUATION STUDIO" FontSize="9.5" LetterSpacing="1.2"
+                       Foreground="{DynamicResource StudioMutedText}" />
+          </StackPanel>
+
+          <Border Background="{DynamicResource StudioSurfaceAltBg}"
+                  BorderBrush="{DynamicResource StudioBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="16"
+                  Padding="10,4"
+                  Margin="8,0,0,0"
+                  VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Ellipse Width="7" Height="7" Fill="#10B981" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding DocumentTitleText}" FontSize="12" FontWeight="Medium" />
+              <TextBlock Text="·" Foreground="{DynamicResource StudioMutedText}" FontSize="12" />
+              <TextBlock Text="Saved locally" FontSize="11.5" Foreground="{DynamicResource StudioMutedText}"
+                         IsVisible="{Binding !IsIpcEditMode}" />
+              <TextBlock Text="Word IPC" FontSize="11.5" Foreground="#2563EB" FontWeight="SemiBold"
+                         IsVisible="{Binding IsIpcEditMode}" />
+            </StackPanel>
+          </Border>
         </StackPanel>
 
-        <!-- Copy As Strip -->
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" Margin="12,0">
-          <TextBlock Text="Copy:" VerticalAlignment="Center" FontSize="12" Opacity="0.7" Margin="0,0,4,0" />
-          <Button Classes="toolbar-btn" Content="OMML" Tag="omml" Click="OnCopyFormatClick" ToolTip.Tip="Copy Word OMML XML" />
-          <Button Classes="toolbar-btn" Content="MathML" Tag="mathml" Click="OnCopyFormatClick" ToolTip.Tip="Copy MathML XML" />
-          <Button Classes="toolbar-btn" Content="LaTeX" Tag="latex" Click="OnCopyFormatClick" ToolTip.Tip="Copy LaTeX" />
-          <Button Classes="toolbar-btn" Content="SVG" Tag="svg" Click="OnCopyFormatClick" ToolTip.Tip="Copy SVG with embedded MathML/MTEF" />
-          <Button Classes="toolbar-btn" Content="MTEF" Tag="mtef" Click="OnCopyFormatClick" ToolTip.Tip="Copy Base64 MTEF" />
-        </StackPanel>
+        <!-- Right Header Actions -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="icon-btn" Content="↶" Command="{Binding UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)" />
+          <Button Classes="icon-btn" Content="↷" Command="{Binding RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)" />
+          <Button Classes="icon-btn" Content="{Binding ThemeButtonLabel}" Command="{Binding ToggleThemeCommand}"
+                  Width="66" FontSize="11.5" ToolTip.Tip="Toggle Dark / Light Theme" />
 
-        <!-- View & IPC Controls -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-          <Button Classes="toolbar-btn" Content="A-" Command="{Binding ZoomOutCommand}" ToolTip.Tip="Zoom Out" />
-          <Button Classes="toolbar-btn" Content="A+" Command="{Binding ZoomInCommand}" ToolTip.Tip="Zoom In" />
-          <Button Classes="toolbar-btn" Content="{Binding ThemeButtonLabel}" Command="{Binding ToggleThemeCommand}" />
+          <!-- Font / Size Output Badge -->
+          <Button Click="OnOtherFontClick"
+                  Background="{DynamicResource StudioBadgeBg}"
+                  BorderBrush="{DynamicResource StudioBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="9,4"
+                  ToolTip.Tip="Click to change font (supports Bangla Unicode fonts)">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="Aa" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource StudioBadgeFg}" VerticalAlignment="Center" />
+              <StackPanel Spacing="-1">
+                <TextBlock Text="{Binding ActiveFontDisplayName}" FontSize="11.5" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding HeaderSizeLabel}" FontSize="10" Foreground="{DynamicResource StudioMutedText}" />
+              </StackPanel>
+            </StackPanel>
+          </Button>
+
+          <!-- Primary Word CTA -->
+          <Button Classes="primary-btn"
+                  Click="OnPrimaryWordActionClick"
+                  Content="{Binding PrimaryActionLabel}"
+                  ToolTip.Tip="Copy for Word or Save &amp; Return to Word (Ctrl+Shift+C)" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- 2. Classic + BetterMathType Menu Bar -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource StudioSurfaceBg}"
+            BorderBrush="{DynamicResource StudioBorderBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="10,2">
+      <Grid ColumnDefinitions="*,Auto">
+        <Menu Grid.Column="0" FontSize="12" Background="Transparent">
+          <MenuItem Header="_File">
+            <MenuItem Header="_New equation" Command="{Binding ClearCommand}" InputGesture="Ctrl+N" />
+            <MenuItem Header="_Open..." Click="OnOpenFileClick" InputGesture="Ctrl+O" />
+            <MenuItem Header="_Save..." Click="OnQuickSaveClick" InputGesture="Ctrl+S" />
+            <MenuItem Header="Save _As..." Click="OnSaveFileClick" />
+            <Separator IsVisible="{Binding IsIpcEditMode}" />
+            <MenuItem Header="Save &amp; Return to _Word" Click="OnSaveAndReturnWordClick" IsVisible="{Binding IsIpcEditMode}" />
+            <Separator />
+            <MenuItem Header="Export _SVG..." Click="OnExportSvgClick" InputGesture="Ctrl+Shift+E" />
+            <MenuItem Header="Copy for _Word" Click="OnCopyForWordClick" InputGesture="Ctrl+Shift+C" />
+            <MenuItem Header="Copy _OMML" Tag="omml" Click="OnCopyFormatClick" />
+            <MenuItem Header="Copy _MathML" Tag="mathml" Click="OnCopyFormatClick" />
+            <MenuItem Header="Copy _LaTeX" Tag="latex" Click="OnCopyFormatClick" />
+            <MenuItem Header="Copy M_TEF" Tag="mtef" Click="OnCopyFormatClick" />
+            <Separator />
+            <MenuItem Header="E_xit" Click="OnExitClick" />
+          </MenuItem>
+
+          <MenuItem Header="_Edit">
+            <MenuItem Header="_Undo" Command="{Binding UndoCommand}" InputGesture="Ctrl+Z" />
+            <MenuItem Header="_Redo" Command="{Binding RedoCommand}" InputGesture="Ctrl+Y" />
+            <Separator />
+            <MenuItem Header="Cu_t" Click="OnCutClick" InputGesture="Ctrl+X" />
+            <MenuItem Header="_Copy" Click="OnCopyClick" InputGesture="Ctrl+C" />
+            <MenuItem Header="_Paste" Click="OnPasteClick" InputGesture="Ctrl+V" />
+            <MenuItem Header="Select _All" Click="OnSelectAllClick" InputGesture="Ctrl+A" />
+            <Separator />
+            <MenuItem Header="Insert _Symbol..." Click="OnInsertSymbolClick" />
+            <MenuItem Header="C_lear equation" Command="{Binding ClearCommand}" />
+          </MenuItem>
+
+          <MenuItem Header="_View">
+            <MenuItem Header="_Inline Word preview" Tag="inline" Click="OnSetPreviewModeClick" />
+            <MenuItem Header="_Display Word preview" Tag="display" Click="OnSetPreviewModeClick" />
+            <Separator />
+            <MenuItem Header="_Baseline guides" Click="OnToggleBaselineClick" />
+            <MenuItem Header="Show _preview panel" Click="OnTogglePreviewPanelClick" />
+            <MenuItem Header="Show _code pane (TeX / MathML / OMML)" Click="OnToggleCodePaneClick" />
+            <Separator />
+            <MenuItem Header="Zoom _In" Command="{Binding ZoomInCommand}" />
+            <MenuItem Header="Zoom _Out" Command="{Binding ZoomOutCommand}" />
+            <MenuItem Header="_Reset editor zoom" Click="OnResetZoomClick" InputGesture="Ctrl+D0" />
+          </MenuItem>
+
+          <MenuItem Header="For_mat">
+            <MenuItem Header="Copy for _Word" Click="OnCopyForWordClick" InputGesture="Ctrl+Shift+C" />
+            <MenuItem Header="Copy _SVG (vector)" Tag="svg" Click="OnCopyFormatClick" />
+            <MenuItem Header="Copy _OMML" Tag="omml" Click="OnCopyFormatClick" />
+            <Separator />
+            <MenuItem Header="_Inline preview" Tag="inline" Click="OnSetPreviewModeClick" />
+            <MenuItem Header="_Display preview" Tag="display" Click="OnSetPreviewModeClick" />
+            <MenuItem Header="_Baseline guides" Click="OnToggleBaselineClick" />
+          </MenuItem>
+
+          <MenuItem Header="_Style">
+            <MenuItem Header="_Math" Tag="Math" Click="OnStyleMenuClick" InputGesture="Ctrl+OemPlus" />
+            <MenuItem Header="_Text (Preserves Spaces)" Tag="Text" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+E" />
+            <MenuItem Header="_Function" Tag="Function" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+F" />
+            <MenuItem Header="_Variable" Tag="Variable" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+V" />
+            <MenuItem Header="_Greek-Symbol" Tag="GreekSymbol" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+G" />
+            <MenuItem Header="Vector-_Matrix" Tag="VectorMatrix" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+B" />
+            <MenuItem Header="User _1" Tag="User1" Click="OnStyleMenuClick" InputGesture="Ctrl+Shift+U" />
+            <MenuItem Header="User _2" Tag="User2" Click="OnStyleMenuClick" InputGesture="Ctrl+Alt+Shift+U" />
+            <Separator />
+            <MenuItem Header="_Other... (Font Picker)" Click="OnOtherFontClick" />
+            <MenuItem Header="_Define..." Click="OnDefineStylesClick" />
+          </MenuItem>
+
+          <MenuItem Header="Si_ze">
+            <MenuItem Header="10 pt" Tag="10" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="11 pt" Tag="11" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="12 pt (Default)" Tag="12" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="14 pt" Tag="14" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="18 pt" Tag="18" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="24 pt" Tag="24" Click="OnSetPreviewSizeClick" />
+            <MenuItem Header="36 pt" Tag="36" Click="OnSetPreviewSizeClick" />
+            <Separator />
+            <MenuItem Header="_Full" Tag="Full" Click="OnSizeMenuClick" />
+            <MenuItem Header="_Subscript" Tag="Subscript" Click="OnSizeMenuClick" />
+            <MenuItem Header="Sub-Su_bscript" Tag="SubSubscript" Click="OnSizeMenuClick" />
+            <MenuItem Header="S_ymbol" Tag="Symbol" Click="OnSizeMenuClick" />
+            <MenuItem Header="Sm_aller" Tag="-2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemComma" />
+            <MenuItem Header="_Larger" Tag="2" Click="OnAdjustSizeClick" InputGesture="Ctrl+OemPeriod" />
+            <MenuItem Header="_Other..." Click="OnOtherSizeClick" />
+            <MenuItem Header="_Define..." Click="OnDefineSizesClick" />
+          </MenuItem>
+
+          <MenuItem Header="_Preferences">
+            <MenuItem Header="_Dark mode" Command="{Binding ToggleThemeCommand}" />
+            <Separator />
+            <MenuItem Header="_Cut and Copy Preferences..." Tag="Cut and Copy Preferences" Click="OnPreferencesClick" />
+            <MenuItem Header="_Workspace Preferences..." Tag="Workspace Preferences" Click="OnPreferencesClick" />
+            <MenuItem Header="_Object Editing Preferences..." Tag="Object Editing Preferences" Click="OnPreferencesClick" />
+            <MenuItem Header="_Equation Preferences..." Tag="Equation Preferences" Click="OnPreferencesClick" />
+          </MenuItem>
+
+          <MenuItem Header="_Help">
+            <MenuItem Header="_Keyboard shortcuts" Click="OnHelpShortcutsClick" />
+            <MenuItem Header="_Pasting into Word" Click="OnHelpWordClick" />
+            <Separator />
+            <MenuItem Header="_About OpenMathTool" Click="OnHelpAboutClick" />
+          </MenuItem>
+        </Menu>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0">
+          <Ellipse Width="6" Height="6" Fill="#94A3B8" VerticalAlignment="Center" />
+          <TextBlock Text="Word-ready output" FontSize="11.5" Foreground="{DynamicResource StudioMutedText}" />
         </StackPanel>
       </Grid>
     </Border>
@@ -131,69 +209,131 @@
     <Border DockPanel.Dock="Top"
             IsVisible="{Binding IsIpcEditMode}"
             Background="#1E40AF"
-            Padding="12,6">
-      <DockPanel Background="{DynamicResource SystemRegionBrush}">
+            Padding="14,6">
+      <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-          <Button Content="✓ Save &amp; Return to Word" Click="OnSaveAndReturnWordClick" FontWeight="SemiBold" />
-          <Button Content="Cancel" Click="OnCancelWordClick" />
+          <Button Content="✓ Save &amp; Return to Word" Click="OnSaveAndReturnWordClick" FontWeight="SemiBold"
+                  Background="#FFFFFF" Foreground="#1E3A8A" CornerRadius="6" Padding="10,4" />
+          <Button Content="Cancel" Click="OnCancelWordClick" Background="Transparent" Foreground="#FFFFFF"
+                  BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6" Padding="10,4" />
         </StackPanel>
-        <TextBlock Text="{Binding IpcBannerText}" Foreground="White" VerticalAlignment="Center" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding IpcBannerText}" Foreground="#FFFFFF" VerticalAlignment="Center" FontWeight="SemiBold" />
       </DockPanel>
     </Border>
 
-    <!-- MathType-style Categorized Ribbon -->
+    <!-- 3. BetterMathType 7-Tab Ribbon + Examples + Ctrl+K Search -->
     <Border DockPanel.Dock="Top"
+            Background="{DynamicResource StudioSurfaceBg}"
+            BorderBrush="{DynamicResource StudioBorderBrush}"
             BorderThickness="0,0,0,1"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-            Padding="8,4">
-      <TabControl SelectedIndex="{Binding SelectedRibbonTabIndex}">
-        <!-- Common Tab -->
-        <TabItem Header="Common">
-          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,4,0,8">
-            <ItemsControl ItemsSource="{Binding CommonItems}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="4" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:PaletteItem">
-                  <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
-                    <StackPanel Spacing="1">
-                      <TextBlock Text="{Binding Glyph}" FontSize="16" HorizontalAlignment="Center" />
-                      <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.75" HorizontalAlignment="Center" />
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </TabItem>
+            Padding="12,2,12,5">
+      <StackPanel Spacing="4">
+        <!-- Ribbon Top Row: Tabs + Examples + Search -->
+        <Grid ColumnDefinitions="*,Auto">
+          <ItemsControl Grid.Column="0" ItemsSource="{Binding StudioTabs}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:RibbonTabModel">
+                <Button Classes="ribbon-tab-btn"
+                        Content="{Binding Label}"
+                        Tag="{Binding Id}"
+                        Click="OnStudioTabClick" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
 
-        <!-- Symbols Tab -->
-        <TabItem Header="Symbols">
-          <StackPanel Spacing="6" Margin="0,4">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <Button Classes="subtab-btn" Content="Greek" Tag="0" Click="OnSymbolSubTabClick" />
-              <Button Classes="subtab-btn" Content="Operators" Tag="1" Click="OnSymbolSubTabClick" />
-              <Button Classes="subtab-btn" Content="Relations" Tag="2" Click="OnSymbolSubTabClick" />
-              <Button Classes="subtab-btn" Content="Arrows" Tag="3" Click="OnSymbolSubTabClick" />
-              <Button Classes="subtab-btn" Content="Sets" Tag="4" Click="OnSymbolSubTabClick" />
-              <Button Classes="subtab-btn" Content="Logic" Tag="5" Click="OnSymbolSubTabClick" />
-            </StackPanel>
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,2,0,6">
-              <ItemsControl ItemsSource="{Binding ActiveSymbolItems}">
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <!-- Examples Dropdown Button -->
+            <Button Classes="studio-btn" Content="✦ Examples ▾">
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight">
+                  <ItemsControl ItemsSource="{Binding Examples}" MinWidth="240">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="m:ExampleEquation">
+                        <Button HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                Background="Transparent"
+                                Padding="10,6"
+                                CornerRadius="6"
+                                Click="OnExampleClick"
+                                Tag="{Binding}">
+                          <StackPanel Spacing="2">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
+                            <TextBlock Text="{Binding Latex}" FontSize="10.5" Opacity="0.65"
+                                       FontFamily="Cascadia Code, Consolas" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+
+            <!-- Ctrl+K Search Box -->
+            <Border Background="{DynamicResource StudioSurfaceAltBg}"
+                    BorderBrush="{DynamicResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="8,2"
+                    Width="250">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Grid.Column="0" Text="🔍" FontSize="11" VerticalAlignment="Center" Opacity="0.6" Margin="0,0,6,0" />
+                <TextBox Grid.Column="1"
+                         x:Name="SymbolSearchBox"
+                         Text="{Binding SearchQuery, Mode=TwoWay}"
+                         Watermark="Search symbols and templates"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         FontSize="12"
+                         Padding="0,3"
+                         VerticalAlignment="Center" />
+                <Border Grid.Column="2" Background="{DynamicResource StudioChipBg}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                  <TextBlock Text="Ctrl+K" FontSize="10" Foreground="{DynamicResource StudioMutedText}" />
+                </Border>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Grid>
+
+        <!-- Search Results Strip (visible when typing in Ctrl+K search) -->
+        <Border IsVisible="{Binding IsSearchActive}"
+                Background="{DynamicResource StudioSurfaceAltBg}"
+                BorderBrush="{DynamicResource StudioBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10,8">
+          <StackPanel Spacing="6">
+            <DockPanel>
+              <TextBlock Text="{Binding SearchMatchHeader}" FontSize="10.5" FontWeight="Bold"
+                         Foreground="{DynamicResource StudioMutedText}" VerticalAlignment="Center" />
+              <Button DockPanel.Dock="Right" Content="Clear" Click="OnClearSearchClick"
+                      FontSize="11" Padding="6,2" Background="Transparent" />
+            </DockPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding SearchResults}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" Spacing="4" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" />
                   </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="m:PaletteItem">
-                    <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Glyph}" FontSize="17" HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.7" HorizontalAlignment="Center" />
+                    <Button Classes="studio-btn"
+                            Command="{Binding Command}"
+                            CommandParameter="{Binding ActionId}"
+                            Click="OnSearchResultClick"
+                            Padding="8,5">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Glyph}" FontSize="15" FontFamily="Cambria Math, Segoe UI Symbol" VerticalAlignment="Center" />
+                        <StackPanel Spacing="0">
+                          <TextBlock Text="{Binding Label}" FontSize="11.5" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource StudioMutedText}" />
+                        </StackPanel>
                       </StackPanel>
                     </Button>
                   </DataTemplate>
@@ -201,160 +341,314 @@
               </ItemsControl>
             </ScrollViewer>
           </StackPanel>
-        </TabItem>
+        </Border>
 
-        <!-- Structures Tab -->
-        <TabItem Header="Structures">
-          <StackPanel Spacing="6" Margin="0,4">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <Button Classes="subtab-btn" Content="Fractions" Tag="0" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Radicals" Tag="1" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Scripts" Tag="2" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Integrals" Tag="3" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Sums/Products" Tag="4" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Brackets/Fences" Tag="5" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Matrices" Tag="6" Click="OnStructureSubTabClick" />
-              <Button Classes="subtab-btn" Content="Accents" Tag="7" Click="OnStructureSubTabClick" />
-            </StackPanel>
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,2,0,6">
-              <ItemsControl ItemsSource="{Binding ActiveStructureItems}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" Spacing="4" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="m:PaletteItem">
-                    <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Glyph}" FontSize="16" HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.7" HorizontalAlignment="Center" />
-                      </StackPanel>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </StackPanel>
-        </TabItem>
-
-        <!-- Styles/Size Tab -->
-        <TabItem Header="Styles / Size">
-          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" MinHeight="56" Padding="0,4,0,8">
-            <ItemsControl ItemsSource="{Binding StyleItems}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="6" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="m:PaletteItem">
-                  <Button Classes="palette-btn" Command="{Binding Command}" CommandParameter="{Binding ActionId}" ToolTip.Tip="{Binding Tooltip}">
-                    <StackPanel Spacing="1">
-                      <TextBlock Text="{Binding Glyph}" FontSize="14" HorizontalAlignment="Center" />
-                      <TextBlock Text="{Binding Label}" FontSize="10" Opacity="0.75" HorizontalAlignment="Center" />
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </TabItem>
-      </TabControl>
+        <!-- Grouped Ribbon Palette Body -->
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding ActiveStudioTab.Groups}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="m:PaletteGroup">
+                <Border BorderBrush="{DynamicResource StudioBorderBrush}"
+                        BorderThickness="0,0,1,0"
+                        Padding="0,0,8,0">
+                  <StackPanel Spacing="4">
+                    <ItemsControl ItemsSource="{Binding Items}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" Spacing="2" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="m:PaletteItem">
+                          <Button Classes="palette-tile"
+                                  Command="{Binding Command}"
+                                  CommandParameter="{Binding ActionId}"
+                                  ToolTip.Tip="{Binding Tooltip}">
+                            <TextBlock Text="{Binding Glyph}" FontSize="15" />
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="9.5"
+                               FontWeight="SemiBold"
+                               LetterSpacing="0.8"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource StudioMutedText}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
     </Border>
 
-    <!-- Quick-Access MathType Palette Bar -->
-    <Border DockPanel.Dock="Top"
-            BorderThickness="0,0,0,1"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-            Padding="8,4">
-      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-        <ItemsControl ItemsSource="{Binding QuickAccessItems}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Orientation="Horizontal" Spacing="3" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="m:PaletteItem">
-              <Button Classes="palette-btn"
-                      MinWidth="34"
-                      MinHeight="30"
-                      Padding="6,2"
-                      Command="{Binding Command}"
-                      CommandParameter="{Binding ActionId}"
-                      ToolTip.Tip="{Binding Tooltip}">
-                <TextBlock Text="{Binding Glyph}" FontSize="15" />
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
-    </Border>
-
-    <!-- Bottom Status Bar -->
+    <!-- 4. Bottom Studio Status Bar -->
     <Border DockPanel.Dock="Bottom"
+            Background="{DynamicResource StudioSurfaceBg}"
+            BorderBrush="{DynamicResource StudioBorderBrush}"
             BorderThickness="0,1,0,0"
-            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-            Padding="10,4">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" FontSize="12" Opacity="0.8" />
-        <TextBlock Grid.Column="1" FontSize="12" Opacity="0.7"
-                   Text="{Binding StyleStatusLabel, StringFormat='{}{0}  |  Click/drag to select, Tab between slots'}" />
+            Padding="14,5">
+      <Grid ColumnDefinitions="*,Auto,*">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Ellipse Width="7" Height="7" Fill="#10B981" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding StatusMessage}" FontSize="11.5" Foreground="{DynamicResource StudioMutedText}" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Border Classes="status-chip">
+            <TextBlock Text="{Binding ActiveFontDisplayName}" FontSize="10.5" FontWeight="SemiBold" />
+          </Border>
+          <Border Classes="status-chip">
+            <TextBlock Text="{Binding HeaderSizeLabel}" FontSize="10.5" Foreground="{DynamicResource StudioMutedText}" />
+          </Border>
+          <Border Classes="status-chip">
+            <TextBlock Text="MATHTYPE OLE · OMML" FontSize="10.5" Foreground="{DynamicResource StudioMutedText}" />
+          </Border>
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6" VerticalAlignment="Center">
+          <TextBlock Text="Editor" FontSize="11.5" Foreground="{DynamicResource StudioMutedText}" VerticalAlignment="Center" />
+          <Button Classes="icon-btn" Width="24" Height="22" Content="−" Command="{Binding ZoomOutCommand}" />
+          <Button Classes="studio-btn" Padding="7,2" Content="{Binding ZoomPercentLabel}" Click="OnResetZoomClick" FontSize="11" />
+          <Button Classes="icon-btn" Width="24" Height="22" Content="+" Command="{Binding ZoomInCommand}" />
+        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Split Workspace: Interactive Math Canvas + Live Code Pane -->
-    <Grid RowDefinitions="*,6,185" Margin="10">
-      <!-- Visual Math Canvas -->
-      <Border Grid.Row="0"
-              BorderThickness="1"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-              CornerRadius="6"
-              Padding="8">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-          <ctrl:MathCanvasControl x:Name="MathCanvas"
-                                  RootNode="{Binding RootNode}"
-                                  ActiveRow="{Binding ActiveRow, Mode=TwoWay}"
-                                  CursorIndex="{Binding CursorIndex, Mode=TwoWay}"
-                                  SelectionAnchor="{Binding SelectionAnchor, Mode=TwoWay}"
-                                  CurrentStyle="{Binding CurrentStyle}"
-                                  CurrentSize="{Binding CurrentSize}"
-                                  CurrentFontFamily="{Binding CurrentFontFamily}"
-                                  CurrentFontSizePt="{Binding CurrentFontSizePt}"
-                                  BaseFontSize="{Binding CanvasFontSize}"
-                                  Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
-        </ScrollViewer>
+    <!-- 5. Split Main Workspace: Left Equation Card + Right Microsoft Word Live Preview Card -->
+    <Grid ColumnDefinitions="*,10,330" Margin="10">
+
+      <!-- Left Card: WORKSPACE / Equation -->
+      <Border Grid.Column="0" Classes="studio-card" Padding="10">
+        <DockPanel>
+          <!-- Card Header -->
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Left" Spacing="1">
+              <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="Bold" LetterSpacing="1.1"
+                         Foreground="{DynamicResource StudioMutedText}" />
+              <TextBlock Text="Equation" FontSize="16" FontWeight="SemiBold" />
+            </StackPanel>
+
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Right">
+              <Border Classes="status-chip">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Ellipse Width="6" Height="6" Fill="#10B981" VerticalAlignment="Center" />
+                  <TextBlock Text="Ready" FontSize="11.5" />
+                </StackPanel>
+              </Border>
+              <Button Classes="studio-btn" Content="Convert → Text" Tag="Text" Click="OnStyleMenuClick"
+                      ToolTip.Tip="Convert selection to space-preserving Text mode (Ctrl+Shift+E)" />
+              <Button Classes="studio-btn" Content="Font..." Click="OnOtherFontClick"
+                      ToolTip.Tip="Choose Bangla or custom font for selection" />
+              <Button Classes="studio-btn" Content="Sample" Command="{Binding InsertSampleCommand}"
+                      ToolTip.Tip="Insert sample quadratic formula" />
+              <Button Classes="studio-btn" Content="Clear" Command="{Binding ClearCommand}" />
+            </StackPanel>
+          </DockPanel>
+
+          <!-- Bottom Code Row + Keyboard Hints -->
+          <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,10,0,0">
+            <Border IsVisible="{Binding IsCodePaneVisible}"
+                    Background="{DynamicResource StudioSurfaceAltBg}"
+                    BorderBrush="{DynamicResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="8,5">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <ComboBox Grid.Column="0"
+                          SelectedIndex="{Binding SelectedCodeTabIndex}"
+                          FontSize="11.5"
+                          MinWidth="82"
+                          Margin="0,0,8,0"
+                          VerticalAlignment="Center">
+                  <ComboBoxItem Content="TEX" />
+                  <ComboBoxItem Content="MATHML" />
+                  <ComboBoxItem Content="OMML" />
+                </ComboBox>
+                <TextBox Grid.Column="1"
+                         Text="{Binding CodeEditorText, Mode=TwoWay}"
+                         FontFamily="Cascadia Code, Consolas, Courier New"
+                         FontSize="12.5"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         VerticalAlignment="Center" />
+                <Button Grid.Column="2" Classes="studio-btn" Content="Apply" Command="{Binding ApplyCodeCommand}"
+                        Margin="6,0,4,0" Padding="8,3" FontSize="11.5" />
+                <Button Grid.Column="3" Classes="icon-btn" Content="⎘" Tag="latex" Click="OnCopyFormatClick"
+                        ToolTip.Tip="Copy active code" />
+              </Grid>
+            </Border>
+
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Left"
+                         Text="Ctrl+Z undo  ·  Ctrl+K search  ·  Ctrl+Shift+E text mode  ·  Ctrl+Shift+C copy for Word"
+                         FontSize="11" Foreground="{DynamicResource StudioMutedText}" />
+              <TextBlock DockPanel.Dock="Right"
+                         Text="{Binding StyleStatusLabel}"
+                         FontSize="11" Foreground="{DynamicResource StudioMutedText}" HorizontalAlignment="Right" />
+            </DockPanel>
+          </StackPanel>
+
+          <!-- Interactive Math Canvas -->
+          <Border Background="{DynamicResource StudioSurfaceAltBg}"
+                  BorderBrush="{DynamicResource StudioBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="10"
+                  Padding="12">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+              <Grid>
+                <Line IsVisible="{Binding ShowBaselineGuides}"
+                      StartPoint="0,140" EndPoint="900,140"
+                      Stroke="#38BDF8" StrokeThickness="1" StrokeDashArray="4,4" Opacity="0.6" />
+                <ctrl:MathCanvasControl x:Name="MathCanvas"
+                                        RootNode="{Binding RootNode}"
+                                        ActiveRow="{Binding ActiveRow, Mode=TwoWay}"
+                                        CursorIndex="{Binding CursorIndex, Mode=TwoWay}"
+                                        SelectionAnchor="{Binding SelectionAnchor, Mode=TwoWay}"
+                                        CurrentStyle="{Binding CurrentStyle}"
+                                        CurrentSize="{Binding CurrentSize}"
+                                        CurrentFontFamily="{Binding CurrentFontFamily}"
+                                        CurrentFontSizePt="{Binding CurrentFontSizePt}"
+                                        BaseFontSize="{Binding CanvasFontSize}"
+                                        Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+              </Grid>
+            </ScrollViewer>
+          </Border>
+        </DockPanel>
       </Border>
 
-      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Height="6" Background="Transparent"
-                    IsVisible="{Binding IsCodePaneVisible}" />
+      <!-- Right Card: MICROSOFT WORD / Live preview -->
+      <Border Grid.Column="2"
+              Classes="studio-card"
+              Padding="10"
+              IsVisible="{Binding IsPreviewPanelVisible}">
+        <DockPanel>
+          <!-- Preview Header -->
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Left" Spacing="1">
+              <TextBlock Text="MICROSOFT WORD" FontSize="10" FontWeight="Bold" LetterSpacing="1.1"
+                         Foreground="{DynamicResource StudioMutedText}" />
+              <TextBlock Text="Live preview" FontSize="16" FontWeight="SemiBold" />
+            </StackPanel>
 
-      <!-- Synchronized Live Code Pane -->
-      <Border Grid.Row="2"
-              IsVisible="{Binding IsCodePaneVisible}"
-              BorderThickness="1"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}"
-              CornerRadius="6"
-              Padding="8,4">
-        <DockPanel Background="{DynamicResource SystemRegionBrush}">
-          <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,4">
-            <TabControl DockPanel.Dock="Left" SelectedIndex="{Binding SelectedCodeTabIndex}">
-              <TabItem Header="LaTeX" />
-              <TabItem Header="MathML" />
-              <TabItem Header="OMML" />
-            </TabControl>
-            <Button DockPanel.Dock="Right"
-                    Classes="toolbar-btn"
-                    Content="Apply Code → Canvas"
-                    Command="{Binding ApplyCodeCommand}"
-                    VerticalAlignment="Center" />
+            <!-- Inline | Display Segmented Control -->
+            <Border DockPanel.Dock="Right"
+                    Background="{DynamicResource StudioSurfaceAltBg}"
+                    BorderBrush="{DynamicResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="2"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Right">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Content="Inline" Tag="inline" Click="OnSetPreviewModeClick"
+                        CornerRadius="6" Padding="10,4" FontSize="11.5"
+                        Background="{DynamicResource StudioSurfaceBg}" />
+                <Button Content="Display" Tag="display" Click="OnSetPreviewModeClick"
+                        CornerRadius="6" Padding="10,4" FontSize="11.5"
+                        Background="Transparent" />
+              </StackPanel>
+            </Border>
           </DockPanel>
-          <TextBox Text="{Binding CodeEditorText, Mode=TwoWay}"
-                   AcceptsReturn="True"
-                   TextWrapping="Wrap"
-                   FontFamily="Cascadia Code, Consolas, Courier New"
-                   FontSize="13" />
+
+          <!-- Bottom Actions -->
+          <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,10,0,0">
+            <DockPanel>
+              <TextBlock Text="{Binding WordDimensionsLabel}" FontSize="11"
+                         Foreground="{DynamicResource StudioMutedText}" VerticalAlignment="Center" />
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5" HorizontalAlignment="Right">
+                <Ellipse Width="6" Height="6" Fill="#10B981" VerticalAlignment="Center" />
+                <TextBlock Text="MathType OLE" FontSize="11" Foreground="{DynamicResource StudioMutedText}" />
+              </StackPanel>
+            </DockPanel>
+
+            <Grid ColumnDefinitions="*,8,Auto">
+              <Button Grid.Column="0"
+                      Classes="primary-btn"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Click="OnPrimaryWordActionClick"
+                      Content="{Binding PrimaryActionLabel}" />
+              <Button Grid.Column="2"
+                      Classes="studio-btn"
+                      Content="⬇"
+                      Padding="11,7"
+                      Click="OnExportSvgClick"
+                      ToolTip.Tip="Download SVG" />
+            </Grid>
+
+            <Border Background="{DynamicResource StudioSurfaceAltBg}"
+                    BorderBrush="{DynamicResource StudioBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="9,6">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <Border Background="#2563EB" CornerRadius="4" Width="18" Height="18">
+                  <TextBlock Text="W" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="Paste in Word with Ctrl+V or click Save &amp; Return."
+                           FontSize="11" Foreground="{DynamicResource StudioMutedText}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- Crisp White Word Document1 Mockup -->
+          <Border Background="#FFFFFF"
+                  BorderBrush="{DynamicResource StudioBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,18">
+                <TextBlock Text="Document1" FontSize="10.5" Foreground="#94A3B8" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding WordPageFontLabel}"
+                           FontSize="10.5" Foreground="#94A3B8" HorizontalAlignment="Right" />
+              </DockPanel>
+
+              <!-- Inline Word Paragraph Preview -->
+              <WrapPanel IsVisible="{Binding IsInlinePreview}"
+                         VerticalAlignment="Top"
+                         Orientation="Horizontal">
+                <TextBlock Text="Given the working above, we obtain "
+                           FontFamily="Times New Roman" FontSize="14" Foreground="#1E293B"
+                           VerticalAlignment="Center" />
+                <Image Source="{Binding WordPreviewImage}"
+                       Width="{Binding WordPreviewDisplayWidth}"
+                       Height="{Binding WordPreviewDisplayHeight}"
+                       MaxWidth="320"
+                       Stretch="Uniform"
+                       Margin="3,0"
+                       VerticalAlignment="Center" />
+                <TextBlock Text=" for every value in the domain."
+                           FontFamily="Times New Roman" FontSize="14" Foreground="#1E293B"
+                           VerticalAlignment="Center" />
+              </WrapPanel>
+
+              <!-- Display Word Paragraph Preview -->
+              <StackPanel IsVisible="{Binding IsDisplayPreview}"
+                          VerticalAlignment="Center"
+                          HorizontalAlignment="Center"
+                          Spacing="12">
+                <TextBlock Text="Given the working above, we obtain:"
+                           FontFamily="Times New Roman" FontSize="14" Foreground="#1E293B"
+                           HorizontalAlignment="Center" />
+                <Image Source="{Binding WordPreviewImage}"
+                       Width="{Binding WordPreviewDisplayWidth}"
+                       Height="{Binding WordPreviewDisplayHeight}"
+                       MaxWidth="320"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center" />
+              </StackPanel>
+            </DockPanel>
+          </Border>
         </DockPanel>
       </Border>
     </Grid>
