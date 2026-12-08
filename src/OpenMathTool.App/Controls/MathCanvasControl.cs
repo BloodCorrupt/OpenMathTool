@@ -761,8 +761,8 @@ public sealed class MathCanvasControl : Control
                 var supM = scr.Superscript is not null ? MeasureNode(scr.Superscript, subSize) : new MeasuredSize(0, 0, 0);
                 var subM = scr.Subscript is not null ? MeasureNode(scr.Subscript, subSize) : new MeasuredSize(0, 0, 0);
                 double rightW = Math.Max(supM.Width, subM.Width);
-                double supLift = scr.Superscript is not null ? supM.Height * 0.42 : 0;
-                double subDrop = scr.Subscript is not null ? subM.Height * 0.40 : 0;
+                double supLift = scr.Superscript is not null ? supM.Height * 0.28 : 0;
+                double subDrop = scr.Subscript is not null ? subM.Height * 0.28 : 0;
                 return new MeasuredSize(baseM.Width + rightW + 1, baseM.Height + supLift + subDrop, baseM.Baseline + supLift);
             }
 
@@ -789,13 +789,13 @@ public sealed class MathCanvasControl : Control
             case FenceNode fn:
             {
                 var inner = MeasureNode(fn.Content, fontSize);
-                double delimW = fontSize * 0.45;
+                double delimW = Math.Max(fontSize * 0.48, Math.Min(fontSize * 0.72, inner.Height * 0.22));
                 return new MeasuredSize(delimW * 2 + inner.Width + 6, inner.Height + 4, inner.Baseline + 2);
             }
 
             case MatrixNode mat:
             {
-                double cellSize = fontSize * 0.85;
+                double cellSize = fontSize;
                 double[] colW = new double[mat.Columns];
                 double[] rowH = new double[mat.Rows];
                 for (int r = 0; r < mat.Rows; r++)
@@ -832,7 +832,23 @@ public sealed class MathCanvasControl : Control
     {
         if (prev is TokenNode { Kind: TokenKind.Text } && next is TokenNode { Kind: TokenKind.Text })
             return 0;
-        return fontSize * 0.08;
+
+        if (prev is TokenNode { Kind: TokenKind.Operator, Text: "-" or "+" or "\u2212" } op &&
+            op.Parent is RowNode parentRow &&
+            parentRow.Children.IndexOf(op) == 0)
+            return 0;
+
+        if (prev is TokenNode { Kind: TokenKind.Function } && next is FenceNode or MatrixNode)
+            return fontSize * 0.14;
+
+        if (prev is TokenNode { Kind: TokenKind.Operator or TokenKind.Symbol } ||
+            next is TokenNode { Kind: TokenKind.Operator or TokenKind.Symbol })
+            return fontSize * 0.16;
+
+        if (prev is FenceNode)
+            return fontSize * 0.14;
+
+        return 0;
     }
 
     private LayoutBox ArrangeNode(EditorMathNode node, double x, double y, double fontSize)
@@ -929,14 +945,15 @@ public sealed class MathCanvasControl : Control
 
             case FenceNode fn:
             {
-                double delimW = fontSize * 0.45;
+                var innerM = MeasureNode(fn.Content, fontSize);
+                double delimW = Math.Max(fontSize * 0.48, Math.Min(fontSize * 0.72, innerM.Height * 0.22));
                 children.Add(ArrangeNode(fn.Content, x + delimW + 3, y + 2, fontSize));
                 return new LayoutBox(fn, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
             }
 
             case MatrixNode mat:
             {
-                double cellSize = fontSize * 0.85;
+                double cellSize = fontSize;
                 double[] colW = new double[mat.Columns];
                 double[] rowH = new double[mat.Rows];
                 for (int r = 0; r < mat.Rows; r++)
@@ -1111,9 +1128,13 @@ public sealed class MathCanvasControl : Control
 
             case FenceNode fn:
             {
-                DrawLayout(ctx, box.Children[0], fg);
-                DrawStretchyDelimiter(ctx, fn.OpenDelimiter, box.Bounds.X + 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
-                DrawStretchyDelimiter(ctx, fn.CloseDelimiter, box.Bounds.Right - 12, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                var innerBox = box.Children[0];
+                DrawLayout(ctx, innerBox, fg);
+                double leftW = Math.Max(8, innerBox.Bounds.X - box.Bounds.X - 3);
+                double rightX = innerBox.Bounds.Right + 3;
+                double rightW = Math.Max(8, box.Bounds.Right - rightX);
+                DrawStretchyDelimiter(ctx, fn.OpenDelimiter, box.Bounds.X + 1, leftW - 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, fn.CloseDelimiter, rightX + 1, rightW - 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
                 break;
             }
 
@@ -1121,8 +1142,8 @@ public sealed class MathCanvasControl : Control
             {
                 foreach (var child in box.Children)
                     DrawLayout(ctx, child, fg);
-                DrawStretchyDelimiter(ctx, mat.OpenDelimiter, box.Bounds.X + 2, box.Bounds.Top, box.Bounds.Height, pen, fg);
-                DrawStretchyDelimiter(ctx, mat.CloseDelimiter, box.Bounds.Right - 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, mat.OpenDelimiter, box.Bounds.X + 1, 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
+                DrawStretchyDelimiter(ctx, mat.CloseDelimiter, box.Bounds.Right - 11, 10, box.Bounds.Top, box.Bounds.Height, pen, fg);
                 break;
             }
 
@@ -1145,20 +1166,21 @@ public sealed class MathCanvasControl : Control
         }
     }
 
-    private static void DrawStretchyDelimiter(DrawingContext ctx, string delim, double x, double top, double height, Pen pen, IBrush fg)
+    private static void DrawStretchyDelimiter(DrawingContext ctx, string delim, double x, double width, double top, double height, Pen pen, IBrush fg)
     {
         if (delim is "|" or "‖")
         {
-            ctx.DrawLine(pen, new Point(x + 4, top + 2), new Point(x + 4, top + height - 2));
+            double cx = x + width * 0.5;
+            ctx.DrawLine(pen, new Point(cx, top + 2), new Point(cx, top + height - 2));
             if (delim == "‖")
-                ctx.DrawLine(pen, new Point(x + 8, top + 2), new Point(x + 8, top + height - 2));
+                ctx.DrawLine(pen, new Point(cx + 4, top + 2), new Point(cx + 4, top + height - 2));
             return;
         }
 
         if (delim is "[" or "]")
         {
-            double dir = delim == "[" ? 5 : -5;
-            double vx = delim == "[" ? x + 2 : x + 7;
+            double dir = delim == "[" ? Math.Min(6, width * 0.6) : -Math.Min(6, width * 0.6);
+            double vx = delim == "[" ? x + 2 : x + width - 2;
             var geo = new StreamGeometry();
             using (var g = geo.Open())
             {
@@ -1171,7 +1193,26 @@ public sealed class MathCanvasControl : Control
             return;
         }
 
-        var ft = CreateFormattedText(delim, Math.Max(18, height * 0.88), TokenKind.Operator, fg);
+        if (delim is "(" or ")")
+        {
+            double edgeX = delim == "(" ? x + width - 2 : x + 2;
+            double ctrlX = delim == "(" ? x - width * 0.15 : x + width * 1.15;
+            double yTop = top + 2;
+            double yBot = top + height - 2;
+            double span = yBot - yTop;
+            double ctrlY1 = yTop + span * 0.22;
+            double ctrlY2 = yBot - span * 0.22;
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(edgeX, yTop), false);
+                g.CubicBezierTo(new Point(ctrlX, ctrlY1), new Point(ctrlX, ctrlY2), new Point(edgeX, yBot));
+            }
+            ctx.DrawGeometry(null, pen, geo);
+            return;
+        }
+
+        var ft = CreateFormattedText(delim, Math.Max(18, height * 0.85), TokenKind.Operator, fg);
         ctx.DrawText(ft, new Point(x, top + (height - ft.Height) / 2.0));
     }
 
@@ -1192,7 +1233,6 @@ public sealed class MathCanvasControl : Control
         {
             if (curr is FractionNode) scale *= 0.95;
             else if (curr is ScriptNode s && !ReferenceEquals(s.Base, prev)) scale *= 0.62;
-            else if (curr is MatrixNode) scale *= 0.85;
             prev = curr;
             curr = curr.Parent;
         }
@@ -1228,7 +1268,7 @@ public sealed class MathCanvasControl : Control
         {
             true => FontWeight.Bold,
             false => FontWeight.Normal,
-            null => tok.Style == EditorStyleKind.VectorMatrix || tok.Kind == TokenKind.Function
+            null => tok.Style == EditorStyleKind.VectorMatrix
                 ? FontWeight.Bold
                 : FontWeight.Normal
         };
@@ -1246,7 +1286,7 @@ public sealed class MathCanvasControl : Control
         {
             resolvedFont = "Times New Roman";
         }
-        else if (tok.Text.Any(c => c is >= '\u2190' and <= '\u2BFF'))
+        else if (tok.Kind == TokenKind.Operator || tok.Text.Any(c => c is >= '\u2190' and <= '\u2BFF'))
         {
             resolvedFont = "Cambria Math";
         }
@@ -1255,22 +1295,27 @@ public sealed class MathCanvasControl : Control
             resolvedFont = "Times New Roman";
         }
 
+        string displayText = tok.Kind == TokenKind.Operator && tok.Text == "-"
+            ? "\u2212"
+            : tok.Text;
+
         var typeface = new Typeface(resolvedFont, fontStyle, fontWeight);
 
-        return new FormattedText(tok.Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
+        return new FormattedText(displayText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
     }
 
     private static FormattedText CreateFormattedText(string text, double fontSize, TokenKind kind, IBrush brush)
     {
-        var typeface = text.Any(c => c is >= '\u2190' and <= '\u2BFF')
+        var typeface = (kind == TokenKind.Operator || text.Any(c => c is >= '\u2190' and <= '\u2BFF'))
             ? SymbolTypeface
             : kind switch
             {
                 TokenKind.Identifier => MathItalicTypeface,
-                TokenKind.Function => MathBoldTypeface,
+                TokenKind.Function => MathTypeface,
                 _ => MathTypeface
             };
-        return new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
+        string displayText = kind == TokenKind.Operator && text == "-" ? "\u2212" : text;
+        return new FormattedText(displayText, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, fontSize, brush);
     }
 
     private bool HitTestRow(LayoutBox box, Point pt, out RowNode row, out int index, out int charOffset)

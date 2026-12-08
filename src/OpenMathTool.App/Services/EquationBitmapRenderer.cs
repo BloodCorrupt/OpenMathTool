@@ -60,7 +60,20 @@ public static class EquationBitmapRenderer
                 if (row.Children.Count == 0)
                     return new LayoutBox(fontSizePt * 0.5, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
 
-                var boxes = row.Children.Select(c => Measure(g, c, fontSizePt)).ToList();
+                var boxes = new List<LayoutBox>(row.Children.Count);
+                for (int i = 0; i < row.Children.Count; i++)
+                {
+                    var child = row.Children[i];
+                    if (i == 0 && child is MathOperatorNode { Text: "-" or "+" or "\u2212" } unaryOp)
+                    {
+                        string sym = unaryOp.Text == "-" ? "\u2212" : unaryOp.Text;
+                        boxes.Add(MeasureText(g, sym, unaryOp.FontSizePt ?? fontSizePt, unaryOp.FontFamily ?? "Cambria Math", FontStyle.Regular));
+                    }
+                    else
+                    {
+                        boxes.Add(Measure(g, child, fontSizePt));
+                    }
+                }
                 double w = boxes.Sum(b => b.Width);
                 double asc = boxes.Max(b => b.Ascent);
                 double desc = boxes.Max(b => b.Descent);
@@ -133,37 +146,44 @@ public static class EquationBitmapRenderer
             case MathScriptNode scr:
             {
                 var baseBox = Measure(g, scr.Base, fontSizePt);
-                double subPt = Math.Max(6.0, fontSizePt * 0.7);
+                double subPt = Math.Max(6.0, fontSizePt * 0.65);
                 var sup = scr.Superscript is not null ? Measure(g, scr.Superscript, subPt) : null;
                 var sub = scr.Subscript is not null ? Measure(g, scr.Subscript, subPt) : null;
                 double scrW = Math.Max(sup?.Width ?? 0, sub?.Width ?? 0);
                 double w = baseBox.Width + scrW + 1.0;
-                double asc = Math.Max(baseBox.Ascent, sup is not null ? baseBox.Ascent * 0.55 + sup.Height : 0);
-                double desc = Math.Max(baseBox.Descent, sub is not null ? baseBox.Descent + sub.Height * 0.6 : 0);
+                double asc = Math.Max(baseBox.Ascent, sup is not null ? baseBox.Ascent * 0.42 + sup.Height * 0.85 : 0);
+                double desc = Math.Max(baseBox.Descent, sub is not null ? baseBox.Descent + sub.Height * 0.45 : 0);
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
                     baseBox.Draw(gr, x, baseline);
                     float sx = (float)(x + baseBox.Width + 0.5);
                     if (sup is not null)
-                        sup.Draw(gr, sx, (float)(baseline - baseBox.Ascent * 0.45 - sup.Descent));
+                        sup.Draw(gr, sx, (float)(baseline - baseBox.Ascent * 0.38 - sup.Descent));
                     if (sub is not null)
-                        sub.Draw(gr, sx, (float)(baseline + sub.Ascent * 0.55));
+                        sub.Draw(gr, sx, (float)(baseline + sub.Ascent * 0.48));
                 });
             }
 
             case MathFenceNode fence:
             {
                 var inner = Measure(g, fence.Content, fontSizePt);
-                var open = MeasureText(g, fence.OpenDelimiter, fontSizePt, "Cambria Math", FontStyle.Regular);
-                var close = MeasureText(g, fence.CloseDelimiter, fontSizePt, "Cambria Math", FontStyle.Regular);
-                double w = open.Width + inner.Width + close.Width;
-                double asc = Math.Max(inner.Ascent, Math.Max(open.Ascent, close.Ascent));
-                double desc = Math.Max(inner.Descent, Math.Max(open.Descent, close.Descent));
+                double delimW = Math.Max(fontSizePt * 0.42, Math.Min(fontSizePt * 0.68, inner.Height * 0.22));
+                double w = delimW * 2 + inner.Width + 4.0;
+                double asc = inner.Ascent + 1.5;
+                double desc = inner.Descent + 1.5;
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
-                    open.Draw(gr, x, baseline);
-                    inner.Draw(gr, (float)(x + open.Width), baseline);
-                    close.Draw(gr, (float)(x + open.Width + inner.Width), baseline);
+                    float topY = (float)(baseline - asc + 1.0);
+                    float botY = (float)(baseline + desc - 1.0);
+                    float midY = (topY + botY) * 0.5f;
+                    using var pen = new Pen(Color.Black, (float)Math.Max(0.85, fontSizePt * 0.07))
+                    {
+                        StartCap = LineCap.Round,
+                        EndCap = LineCap.Round
+                    };
+                    DrawFenceDelim(gr, pen, fence.OpenDelimiter, x + 1f, (float)delimW - 2f, topY, botY, midY);
+                    inner.Draw(gr, (float)(x + delimW + 2.0), baseline);
+                    DrawFenceDelim(gr, pen, fence.CloseDelimiter, (float)(x + delimW + 2.0 + inner.Width + 1.0), (float)delimW - 2f, topY, botY, midY);
                 });
             }
 
@@ -182,14 +202,100 @@ public static class EquationBitmapRenderer
                     _ => string.IsNullOrEmpty(op.OperatorSymbol) ? "\u2211" : op.OperatorSymbol
                 };
                 var symBox = MeasureText(g, sym, fontSizePt * 1.4, "Cambria Math", FontStyle.Regular);
+                double limPt = Math.Max(6.0, fontSizePt * 0.6);
+                var upBox = op.UpperLimit is not null ? Measure(g, op.UpperLimit, limPt) : null;
+                var loBox = op.LowerLimit is not null ? Measure(g, op.LowerLimit, limPt) : null;
                 var body = op.Body is not null ? Measure(g, op.Body, fontSizePt) : null;
-                double w = symBox.Width + (body?.Width ?? 0) + 2.0;
-                double asc = Math.Max(symBox.Ascent, body?.Ascent ?? 0);
-                double desc = Math.Max(symBox.Descent, body?.Descent ?? 0);
+
+                double opColW = Math.Max(symBox.Width, Math.Max(upBox?.Width ?? 0, loBox?.Width ?? 0));
+                double upH = upBox is not null ? upBox.Height + 1.0 : 0;
+                double loH = loBox is not null ? loBox.Height + 1.0 : 0;
+                double w = opColW + (body is not null ? body.Width + 2.0 : 1.0);
+                double asc = Math.Max(symBox.Ascent + upH, body?.Ascent ?? 0);
+                double desc = Math.Max(symBox.Descent + loH, body?.Descent ?? 0);
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
-                    symBox.Draw(gr, x, baseline);
-                    body?.Draw(gr, (float)(x + symBox.Width + 2.0), baseline);
+                    if (upBox is not null)
+                        upBox.Draw(gr, (float)(x + (opColW - upBox.Width) / 2.0), (float)(baseline - symBox.Ascent - 1.0 - upBox.Descent));
+                    symBox.Draw(gr, (float)(x + (opColW - symBox.Width) / 2.0), baseline);
+                    if (loBox is not null)
+                        loBox.Draw(gr, (float)(x + (opColW - loBox.Width) / 2.0), (float)(baseline + symBox.Descent + 1.0 + loBox.Ascent));
+                    body?.Draw(gr, (float)(x + opColW + 2.0), baseline);
+                });
+            }
+
+            case MathMatrixNode mat:
+            {
+                int rows = mat.RowCount;
+                int cols = mat.ColumnCount;
+                if (rows == 0 || cols == 0)
+                    return new LayoutBox(fontSizePt, fontSizePt, fontSizePt * 0.2, (_, _, _) => { });
+
+                double cellPt = fontSizePt;
+                var grid = new LayoutBox[rows, cols];
+                var colW = new double[cols];
+                var rowAsc = new double[rows];
+                var rowDesc = new double[rows];
+
+                for (int r = 0; r < rows; r++)
+                {
+                    for (int c = 0; c < cols; c++)
+                    {
+                        var cellBox = Measure(g, mat.Rows[r][c], cellPt);
+                        grid[r, c] = cellBox;
+                        colW[c] = Math.Max(colW[c], cellBox.Width);
+                        rowAsc[r] = Math.Max(rowAsc[r], cellBox.Ascent);
+                        rowDesc[r] = Math.Max(rowDesc[r], cellBox.Descent);
+                    }
+                }
+
+                double colGap = fontSizePt * 0.45;
+                double rowGap = fontSizePt * 0.25;
+                double totalW = colW.Sum() + Math.Max(0, cols - 1) * colGap;
+                double totalH = 0;
+                for (int r = 0; r < rows; r++)
+                    totalH += rowAsc[r] + rowDesc[r] + (r > 0 ? rowGap : 0);
+
+                double asc = totalH * 0.5 + fontSizePt * 0.28;
+                double desc = Math.Max(0, totalH - asc);
+
+                return new LayoutBox(totalW, asc, desc, (gr, x, baseline) =>
+                {
+                    double curY = baseline - asc;
+                    for (int r = 0; r < rows; r++)
+                    {
+                        double rowBaseline = curY + rowAsc[r];
+                        double curX = x;
+                        for (int c = 0; c < cols; c++)
+                        {
+                            var cb = grid[r, c];
+                            cb.Draw(gr, (float)(curX + (colW[c] - cb.Width) / 2.0), (float)rowBaseline);
+                            curX += colW[c] + colGap;
+                        }
+                        curY += rowAsc[r] + rowDesc[r] + rowGap;
+                    }
+                });
+            }
+
+            case MathAccentNode acc:
+            {
+                var baseBox = Measure(g, acc.Base, fontSizePt);
+                string mark = acc.Kind switch
+                {
+                    AccentKind.Hat => "\u02C6",
+                    AccentKind.Tilde => "~",
+                    AccentKind.Bar or AccentKind.Overline => "\u00AF",
+                    AccentKind.Vec or AccentKind.OverArrow => "\u2192",
+                    AccentKind.Dot => "\u02D9",
+                    AccentKind.DoubleDot => "\u00A8",
+                    _ => acc.Symbol ?? "\u02C6"
+                };
+                var markBox = MeasureText(g, mark, fontSizePt * 0.7, "Cambria Math", FontStyle.Regular);
+                double asc = baseBox.Ascent + markBox.Height * 0.5;
+                return new LayoutBox(Math.Max(baseBox.Width, markBox.Width), asc, baseBox.Descent, (gr, x, baseline) =>
+                {
+                    baseBox.Draw(gr, x, baseline);
+                    markBox.Draw(gr, (float)(x + (baseBox.Width - markBox.Width) / 2.0), (float)(baseline - baseBox.Ascent - markBox.Descent * 0.2));
                 });
             }
 
@@ -205,7 +311,10 @@ public static class EquationBitmapRenderer
                 return MeasureText(g, num.Text, num.FontSizePt ?? fontSizePt, num.FontFamily ?? "Times New Roman", FontStyle.Regular);
 
             case MathOperatorNode op:
-                return MeasureText(g, $" {op.Text} ", op.FontSizePt ?? fontSizePt, op.FontFamily ?? "Cambria Math", FontStyle.Regular);
+            {
+                string opText = op.Text == "-" ? "\u2212" : op.Text;
+                return MeasureText(g, $" {opText} ", op.FontSizePt ?? fontSizePt, op.FontFamily ?? "Cambria Math", FontStyle.Regular);
+            }
 
             case MathTextNode txt:
             {
@@ -220,6 +329,39 @@ public static class EquationBitmapRenderer
 
             default:
                 return new LayoutBox(fontSizePt * 0.5, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
+        }
+    }
+
+    private static void DrawFenceDelim(Graphics g, Pen pen, string delim, double x, float width, float topY, float botY, float midY)
+    {
+        float fx = (float)x;
+        if (delim is "(" or ")")
+        {
+            float edgeX = delim == "(" ? fx + width - 1f : fx + 1f;
+            float ctrlX = delim == "(" ? fx - width * 0.15f : fx + width * 1.15f;
+            float span = botY - topY;
+            float ctrlY1 = topY + span * 0.22f;
+            float ctrlY2 = botY - span * 0.22f;
+            g.DrawBezier(pen, edgeX, topY, ctrlX, ctrlY1, ctrlX, ctrlY2, edgeX, botY);
+        }
+        else if (delim is "[" or "]")
+        {
+            float dir = delim == "[" ? Math.Min(4f, width * 0.6f) : -Math.Min(4f, width * 0.6f);
+            float vx = delim == "[" ? fx + 1f : fx + width - 1f;
+            g.DrawLines(pen, [new PointF(vx + dir, topY), new PointF(vx, topY), new PointF(vx, botY), new PointF(vx + dir, botY)]);
+        }
+        else if (delim is "|" or "‖")
+        {
+            float cx = fx + width * 0.5f;
+            g.DrawLine(pen, cx, topY, cx, botY);
+            if (delim == "‖")
+                g.DrawLine(pen, cx + 2.5f, topY, cx + 2.5f, botY);
+        }
+        else
+        {
+            float edgeX = delim == "{" ? fx + width : fx;
+            float ctrlX = delim == "{" ? fx - width * 0.35f : fx + width * 1.35f;
+            g.DrawBezier(pen, edgeX, topY, ctrlX, midY, ctrlX, midY, edgeX, botY);
         }
     }
 

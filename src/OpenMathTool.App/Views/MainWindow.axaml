@@ -623,7 +623,7 @@
                 <Image Source="{Binding WordPreviewImage}"
                        Width="{Binding WordPreviewDisplayWidth}"
                        Height="{Binding WordPreviewDisplayHeight}"
-                       MaxWidth="320"
+                       MaxWidth="300"
                        Stretch="Uniform"
                        Margin="3,0"
                        VerticalAlignment="Center" />
@@ -643,7 +643,7 @@
                 <Image Source="{Binding WordPreviewImage}"
                        Width="{Binding WordPreviewDisplayWidth}"
                        Height="{Binding WordPreviewDisplayHeight}"
-                       MaxWidth="320"
+                       MaxWidth="300"
                        Stretch="Uniform"
                        HorizontalAlignment="Center" />
               </StackPanel>
