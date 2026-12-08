@@ -625,7 +625,7 @@
                        Height="{Binding WordPreviewDisplayHeight}"
                        MaxWidth="300"
                        Stretch="Uniform"
-                       Margin="3,0"
+                       Margin="4,8"
                        VerticalAlignment="Center" />
                 <TextBlock Text=" for every value in the domain."
                            FontFamily="Times New Roman" FontSize="14" Foreground="#1E293B"

@@ -26,11 +26,13 @@ public static class EquationBitmapRenderer
     {
         const float dpiScale = 3.0f; // 3x supersampling (288 DPI equivalent) for sharp Word display
         using var measureBmp = new Bitmap(1, 1);
+        measureBmp.SetResolution(96f, 96f);
         using var measureG = Graphics.FromImage(measureBmp);
+        measureG.PageUnit = GraphicsUnit.Point;
         measureG.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
         var box = Measure(measureG, node, baseFontPt);
-        double padPt = 2.0;
+        double padPt = 1.5;
         double widthPt = Math.Max(10.0, box.Width + padPt * 2);
         double heightPt = Math.Max(12.0, box.Height + padPt * 2);
 
@@ -38,11 +40,13 @@ public static class EquationBitmapRenderer
         int pxH = Math.Max(16, (int)Math.Ceiling(heightPt * (96.0 / 72.0) * dpiScale));
 
         using var bmp = new Bitmap(pxW, pxH, PixelFormat.Format32bppArgb);
+        bmp.SetResolution(96f, 96f);
         using var g = Graphics.FromImage(bmp);
+        g.PageUnit = GraphicsUnit.Point;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.Clear(Color.Transparent);
-        g.ScaleTransform((float)(96.0 / 72.0 * dpiScale), (float)(96.0 / 72.0 * dpiScale));
+        g.ScaleTransform(dpiScale, dpiScale);
 
         box.Draw(g, (float)padPt, (float)(padPt + box.Ascent));
 
@@ -61,9 +65,13 @@ public static class EquationBitmapRenderer
                     return new LayoutBox(fontSizePt * 0.5, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
 
                 var boxes = new List<LayoutBox>(row.Children.Count);
+                var gaps = new List<double>(Math.Max(0, row.Children.Count - 1));
                 for (int i = 0; i < row.Children.Count; i++)
                 {
                     var child = row.Children[i];
+                    if (i > 0)
+                        gaps.Add(GetSiblingGap(row.Children[i - 1], child, fontSizePt));
+
                     if (i == 0 && child is MathOperatorNode { Text: "-" or "+" or "\u2212" } unaryOp)
                     {
                         string sym = unaryOp.Text == "-" ? "\u2212" : unaryOp.Text;
@@ -74,16 +82,18 @@ public static class EquationBitmapRenderer
                         boxes.Add(Measure(g, child, fontSizePt));
                     }
                 }
-                double w = boxes.Sum(b => b.Width);
+                double w = boxes.Sum(b => b.Width) + gaps.Sum();
                 double asc = boxes.Max(b => b.Ascent);
                 double desc = boxes.Max(b => b.Descent);
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
                     double cx = x;
-                    foreach (var b in boxes)
+                    for (int i = 0; i < boxes.Count; i++)
                     {
-                        b.Draw(gr, (float)cx, baseline);
-                        cx += b.Width;
+                        if (i > 0)
+                            cx += gaps[i - 1];
+                        boxes[i].Draw(gr, (float)cx, baseline);
+                        cx += boxes[i].Width;
                     }
                 });
             }
@@ -167,23 +177,27 @@ public static class EquationBitmapRenderer
             case MathFenceNode fence:
             {
                 var inner = Measure(g, fence.Content, fontSizePt);
-                double delimW = Math.Max(fontSizePt * 0.42, Math.Min(fontSizePt * 0.68, inner.Height * 0.22));
-                double w = delimW * 2 + inner.Width + 4.0;
-                double asc = inner.Ascent + 1.5;
-                double desc = inner.Descent + 1.5;
+                double delimW = Math.Max(fontSizePt * 0.52, Math.Min(fontSizePt * 0.78, inner.Height * 0.24));
+                double innerPad = fontSizePt * 0.20;
+                double outerPad = Math.Max(0.8, fontSizePt * 0.06);
+                double w = outerPad * 2 + delimW * 2 + inner.Width + innerPad * 2;
+                double vertPad = Math.Max(1.0, fontSizePt * 0.10);
+                double asc = inner.Ascent + vertPad;
+                double desc = inner.Descent + vertPad;
+                double tipInset = Math.Max(0.6, fontSizePt * 0.05);
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
-                    float topY = (float)(baseline - asc + 1.0);
-                    float botY = (float)(baseline + desc - 1.0);
+                    float topY = (float)(baseline - asc + tipInset);
+                    float botY = (float)(baseline + desc - tipInset);
                     float midY = (topY + botY) * 0.5f;
                     using var pen = new Pen(Color.Black, (float)Math.Max(0.85, fontSizePt * 0.07))
                     {
                         StartCap = LineCap.Round,
                         EndCap = LineCap.Round
                     };
-                    DrawFenceDelim(gr, pen, fence.OpenDelimiter, x + 1f, (float)delimW - 2f, topY, botY, midY);
-                    inner.Draw(gr, (float)(x + delimW + 2.0), baseline);
-                    DrawFenceDelim(gr, pen, fence.CloseDelimiter, (float)(x + delimW + 2.0 + inner.Width + 1.0), (float)delimW - 2f, topY, botY, midY);
+                    DrawFenceDelim(gr, pen, fence.OpenDelimiter, x + outerPad, (float)delimW, topY, botY, midY);
+                    inner.Draw(gr, (float)(x + outerPad + delimW + innerPad), baseline);
+                    DrawFenceDelim(gr, pen, fence.CloseDelimiter, (float)(x + outerPad + delimW + innerPad * 2 + inner.Width), (float)delimW, topY, botY, midY);
                 });
             }
 
@@ -249,30 +263,42 @@ public static class EquationBitmapRenderer
                     }
                 }
 
-                double colGap = fontSizePt * 0.45;
-                double rowGap = fontSizePt * 0.25;
-                double totalW = colW.Sum() + Math.Max(0, cols - 1) * colGap;
-                double totalH = 0;
-                for (int r = 0; r < rows; r++)
-                    totalH += rowAsc[r] + rowDesc[r] + (r > 0 ? rowGap : 0);
+                double colGap = fontSizePt * 0.58;
+                double rowGap = fontSizePt * 0.12;
+                double padX = fontSizePt * 0.14;
+                double padY = fontSizePt * 0.08;
+                double topLeadingTrim = fontSizePt * 0.22;
+                double innerW = colW.Sum() + Math.Max(0, cols - 1) * colGap;
+                double effFirstAsc = Math.Max(fontSizePt * 0.45, rowAsc[0] - topLeadingTrim);
+                double innerH = effFirstAsc + rowDesc[0];
+                for (int r = 1; r < rows; r++)
+                    innerH += rowGap + rowAsc[r] + rowDesc[r];
 
-                double asc = totalH * 0.5 + fontSizePt * 0.28;
-                double desc = Math.Max(0, totalH - asc);
+                double totalW = innerW + padX * 2;
+
+                // Align the visual center of the matrix rows (halfway between first and last row baselines)
+                // with the Cambria Math axis (~0.25 * fontSizePt above baseline) so det, =, and ad - bc sit dead-center.
+                double firstRowCenter = effFirstAsc - fontSizePt * 0.25;
+                double lastRowCenter = innerH - rowDesc[rows - 1] - fontSizePt * 0.25;
+                double visualMid = (firstRowCenter + lastRowCenter) * 0.5;
+                double asc = visualMid + fontSizePt * 0.25 + padY;
+                double desc = Math.Max(0, innerH - visualMid - fontSizePt * 0.25) + padY;
 
                 return new LayoutBox(totalW, asc, desc, (gr, x, baseline) =>
                 {
-                    double curY = baseline - asc;
+                    double curY = baseline - asc + padY;
                     for (int r = 0; r < rows; r++)
                     {
-                        double rowBaseline = curY + rowAsc[r];
-                        double curX = x;
+                        double rAsc = r == 0 ? effFirstAsc : rowAsc[r];
+                        double rowBaseline = curY + rAsc;
+                        double curX = x + padX;
                         for (int c = 0; c < cols; c++)
                         {
                             var cb = grid[r, c];
                             cb.Draw(gr, (float)(curX + (colW[c] - cb.Width) / 2.0), (float)rowBaseline);
                             curX += colW[c] + colGap;
                         }
-                        curY += rowAsc[r] + rowDesc[r] + rowGap;
+                        curY += rAsc + rowDesc[r] + rowGap;
                     }
                 });
             }
@@ -332,17 +358,69 @@ public static class EquationBitmapRenderer
         }
     }
 
+    private static double GetSiblingGap(MathNode prev, MathNode next, double fontSizePt)
+    {
+        if (prev is MathIdentifierNode { Variant: MathVariant.Normal, Text.Length: > 1 } &&
+            next is MathFenceNode or MathMatrixNode)
+            return fontSizePt * 0.14;
+
+        if (prev is MathFenceNode && next is not MathOperatorNode)
+            return fontSizePt * 0.14;
+
+        return 0;
+    }
+
     private static void DrawFenceDelim(Graphics g, Pen pen, string delim, double x, float width, float topY, float botY, float midY)
     {
         float fx = (float)x;
+        float span = Math.Max(4f, botY - topY);
         if (delim is "(" or ")")
         {
-            float edgeX = delim == "(" ? fx + width - 1f : fx + 1f;
-            float ctrlX = delim == "(" ? fx - width * 0.15f : fx + width * 1.15f;
-            float span = botY - topY;
-            float ctrlY1 = topY + span * 0.22f;
-            float ctrlY2 = botY - span * 0.22f;
-            g.DrawBezier(pen, edgeX, topY, ctrlX, ctrlY1, ctrlX, ctrlY2, edgeX, botY);
+            // Draw a smooth filled typographic crescent parenthesis (thin tips, fuller belly)
+            // instead of a uniform-width wireframe Bezier that looks angular at small sizes.
+            float bellyThick = Math.Max(0.90f, Math.Min(1.45f, span * 0.042f));
+            float tipOffset = Math.Max(0.20f, bellyThick * 0.20f);
+            float lx = fx + 0.4f;
+            float rx = fx + Math.Max(3.5f, width) - 0.4f;
+            float curveW = Math.Max(2.5f, rx - lx);
+
+            using var path = new GraphicsPath();
+            if (delim == "(")
+            {
+                float outerCtrlX = lx - curveW / 3f;
+                float innerCtrlX = outerCtrlX + bellyThick * 1.3333f;
+                path.AddBezier(
+                    rx, topY,
+                    outerCtrlX, topY + span * 0.08f,
+                    outerCtrlX, botY - span * 0.08f,
+                    rx, botY);
+                path.AddLine(rx, botY, rx, botY - tipOffset);
+                path.AddBezier(
+                    rx, botY - tipOffset,
+                    innerCtrlX, botY - span * 0.14f,
+                    innerCtrlX, topY + span * 0.14f,
+                    rx, topY + tipOffset);
+                path.CloseFigure();
+            }
+            else
+            {
+                float outerCtrlX = rx + curveW / 3f;
+                float innerCtrlX = outerCtrlX - bellyThick * 1.3333f;
+                path.AddBezier(
+                    lx, topY,
+                    outerCtrlX, topY + span * 0.08f,
+                    outerCtrlX, botY - span * 0.08f,
+                    lx, botY);
+                path.AddLine(lx, botY, lx, botY - tipOffset);
+                path.AddBezier(
+                    lx, botY - tipOffset,
+                    innerCtrlX, botY - span * 0.14f,
+                    innerCtrlX, topY + span * 0.14f,
+                    lx, topY + tipOffset);
+                path.CloseFigure();
+            }
+
+            g.FillPath(Brushes.Black, path);
         }
         else if (delim is "[" or "]")
         {
@@ -359,9 +437,20 @@ public static class EquationBitmapRenderer
         }
         else
         {
-            float edgeX = delim == "{" ? fx + width : fx;
-            float ctrlX = delim == "{" ? fx - width * 0.35f : fx + width * 1.35f;
-            g.DrawBezier(pen, edgeX, topY, ctrlX, midY, ctrlX, midY, edgeX, botY);
+            float lx = fx + 0.5f;
+            float rx = fx + Math.Max(3.5f, width) - 0.5f;
+            float cx = (lx + rx) * 0.5f;
+            float quarterY = span * 0.22f;
+            if (delim == "{")
+            {
+                g.DrawBezier(pen, rx, topY, cx, topY, cx, midY - quarterY * 0.3f, lx, midY);
+                g.DrawBezier(pen, lx, midY, cx, midY + quarterY * 0.3f, cx, botY, rx, botY);
+            }
+            else
+            {
+                g.DrawBezier(pen, lx, topY, cx, topY, cx, midY - quarterY * 0.3f, rx, midY);
+                g.DrawBezier(pen, rx, midY, cx, midY + quarterY * 0.3f, cx, botY, lx, botY);
+            }
         }
     }
 
@@ -382,9 +471,12 @@ public static class EquationBitmapRenderer
             FormatFlags = StringFormatFlags.MeasureTrailingSpaces
         };
         var size = g.MeasureString(text, font, PointF.Empty, fmt);
-        double asc = fontSizePt * 0.82;
-        double desc = Math.Max(fontSizePt * 0.2, size.Height - asc);
-        return new LayoutBox(Math.Max(2.0, size.Width + 2.5), asc, desc, (gr, x, baseline) =>
+        var ff = font.FontFamily;
+        float em = Math.Max(1f, ff.GetEmHeight(style));
+        double asc = fontSizePt * (ff.GetCellAscent(style) / em);
+        double desc = Math.Max(fontSizePt * 0.2, fontSizePt * (ff.GetCellDescent(style) / em));
+        double extraPad = (text.Any(c => c is >= '\u0980' and <= '\u09FF') || text.EndsWith(' ')) ? 2.5 : 0.3;
+        return new LayoutBox(Math.Max(2.0, size.Width + extraPad), asc, desc, (gr, x, baseline) =>
         {
             using var drawFont = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
             using var drawFmt = new StringFormat(StringFormat.GenericTypographic)

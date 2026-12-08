@@ -30,6 +30,27 @@ public static class OleCompoundFileWriter
             try
             {
                 Marshal.ThrowExceptionForHR(WriteClassStg(stg, ref clsid));
+                Marshal.ThrowExceptionForHR(WriteFmtUserTypeStg(stg, 0, "MathType 7.0 Equation"));
+
+                // Write standard \x01Ole stream (20 bytes)
+                Marshal.ThrowExceptionForHR(stg.CreateStream("\x01Ole", StgmCreate | StgmReadWrite | StgmShareExclusive, 0, 0, out var oleStream));
+                try
+                {
+                    byte[] oleHeader = [
+                        0x01, 0x00, 0x00, 0x02,
+                        0x00, 0x00, 0x00, 0x00,
+                        0x00, 0x00, 0x00, 0x00,
+                        0x00, 0x00, 0x00, 0x00,
+                        0x00, 0x00, 0x00, 0x00
+                    ];
+                    oleStream.Write(oleHeader, oleHeader.Length, IntPtr.Zero);
+                    oleStream.Commit(0);
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(oleStream);
+                }
+
                 Marshal.ThrowExceptionForHR(stg.CreateStream("Equation Native", StgmCreate | StgmReadWrite | StgmShareExclusive, 0, 0, out var stream));
                 try
                 {
@@ -66,6 +87,9 @@ public static class OleCompoundFileWriter
 
     [DllImport("ole32.dll")]
     private static extern int WriteClassStg(IStorage pStg, ref Guid rclsid);
+
+    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
+    private static extern int WriteFmtUserTypeStg(IStorage pStg, ushort cf, string lpszUserType);
 
     [ComImport]
     [Guid("0000000b-0000-0000-C000-000000000046")]

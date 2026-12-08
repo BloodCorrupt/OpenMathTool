@@ -789,8 +789,9 @@ public sealed class MathCanvasControl : Control
             case FenceNode fn:
             {
                 var inner = MeasureNode(fn.Content, fontSize);
-                double delimW = Math.Max(fontSize * 0.48, Math.Min(fontSize * 0.72, inner.Height * 0.22));
-                return new MeasuredSize(delimW * 2 + inner.Width + 6, inner.Height + 4, inner.Baseline + 2);
+                double delimW = Math.Max(fontSize * 0.62, Math.Min(fontSize * 0.95, inner.Height * 0.26));
+                double innerPad = fontSize * 0.28;
+                return new MeasuredSize(delimW * 2 + inner.Width + innerPad * 2, inner.Height + 6, inner.Baseline + 3);
             }
 
             case MatrixNode mat:
@@ -807,12 +808,12 @@ public sealed class MathCanvasControl : Control
                         rowH[r] = Math.Max(rowH[r], m.Height);
                     }
                 }
-                double colGap = fontSize * 0.45;
-                double rowGap = fontSize * 0.28;
+                double colGap = fontSize * 1.15;
+                double rowGap = fontSize * 0.58;
                 double innerW = colW.Sum() + Math.Max(0, mat.Columns - 1) * colGap;
                 double innerH = rowH.Sum() + Math.Max(0, mat.Rows - 1) * rowGap;
-                double delimW = fontSize * 0.48;
-                return new MeasuredSize(delimW * 2 + innerW + 12, innerH + 8, innerH * 0.5 + fontSize * 0.3);
+                double delimW = fontSize * 0.62;
+                return new MeasuredSize(delimW * 2 + innerW + 14, innerH + 10, innerH * 0.5 + fontSize * 0.25);
             }
 
             case AccentNode acc:
@@ -946,8 +947,9 @@ public sealed class MathCanvasControl : Control
             case FenceNode fn:
             {
                 var innerM = MeasureNode(fn.Content, fontSize);
-                double delimW = Math.Max(fontSize * 0.48, Math.Min(fontSize * 0.72, innerM.Height * 0.22));
-                children.Add(ArrangeNode(fn.Content, x + delimW + 3, y + 2, fontSize));
+                double delimW = Math.Max(fontSize * 0.62, Math.Min(fontSize * 0.95, innerM.Height * 0.26));
+                double innerPad = fontSize * 0.28;
+                children.Add(ArrangeNode(fn.Content, x + delimW + innerPad, y + 3, fontSize));
                 return new LayoutBox(fn, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
             }
 
@@ -965,13 +967,13 @@ public sealed class MathCanvasControl : Control
                         rowH[r] = Math.Max(rowH[r], cm.Height);
                     }
                 }
-                double colGap = fontSize * 0.45;
-                double rowGap = fontSize * 0.28;
-                double delimW = fontSize * 0.48;
-                double cy = y + 4;
+                double colGap = fontSize * 1.15;
+                double rowGap = fontSize * 0.58;
+                double delimW = fontSize * 0.62;
+                double cy = y + 5;
                 for (int r = 0; r < mat.Rows; r++)
                 {
-                    double cx = x + delimW + 6;
+                    double cx = x + delimW + 7;
                     for (int c = 0; c < mat.Columns; c++)
                     {
                         var cell = mat.GetCell(r, c);
@@ -1062,7 +1064,7 @@ public sealed class MathCanvasControl : Control
                 double drawX = tok.Kind == TokenKind.Text
                     ? box.Bounds.X + fs * 0.08
                     : box.Bounds.X + (box.Bounds.Width - ft.Width) / 2.0;
-                double drawY = box.Bounds.Y + (box.Bounds.Height - ft.Height) / 2.0;
+                double drawY = box.BaselineY - ft.Baseline;
                 ctx.DrawText(ft, new Point(drawX, drawY));
                 break;
             }
@@ -1195,20 +1197,40 @@ public sealed class MathCanvasControl : Control
 
         if (delim is "(" or ")")
         {
-            double edgeX = delim == "(" ? x + width - 2 : x + 2;
-            double ctrlX = delim == "(" ? x - width * 0.15 : x + width * 1.15;
             double yTop = top + 2;
             double yBot = top + height - 2;
-            double span = yBot - yTop;
-            double ctrlY1 = yTop + span * 0.22;
-            double ctrlY2 = yBot - span * 0.22;
+            double span = Math.Max(6, yBot - yTop);
+            double bellyThick = Math.Max(1.6, Math.Min(3.4, span * 0.045));
+            double tipOffset = Math.Max(0.35, bellyThick * 0.20);
+            double lx = x + 1;
+            double rx = x + Math.Max(6, width) - 1;
+            double curveW = Math.Max(4, rx - lx);
+
             var geo = new StreamGeometry();
             using (var g = geo.Open())
             {
-                g.BeginFigure(new Point(edgeX, yTop), false);
-                g.CubicBezierTo(new Point(ctrlX, ctrlY1), new Point(ctrlX, ctrlY2), new Point(edgeX, yBot));
+                if (delim == "(")
+                {
+                    double outerCtrlX = lx - curveW / 3.0;
+                    double innerCtrlX = outerCtrlX + bellyThick * 1.3333;
+                    g.BeginFigure(new Point(rx, yTop), true);
+                    g.CubicBezierTo(new Point(outerCtrlX, yTop + span * 0.08), new Point(outerCtrlX, yBot - span * 0.08), new Point(rx, yBot));
+                    g.LineTo(new Point(rx, yBot - tipOffset));
+                    g.CubicBezierTo(new Point(innerCtrlX, yBot - span * 0.14), new Point(innerCtrlX, yTop + span * 0.14), new Point(rx, yTop + tipOffset));
+                    g.EndFigure(true);
+                }
+                else
+                {
+                    double outerCtrlX = rx + curveW / 3.0;
+                    double innerCtrlX = outerCtrlX - bellyThick * 1.3333;
+                    g.BeginFigure(new Point(lx, yTop), true);
+                    g.CubicBezierTo(new Point(outerCtrlX, yTop + span * 0.08), new Point(outerCtrlX, yBot - span * 0.08), new Point(lx, yBot));
+                    g.LineTo(new Point(lx, yBot - tipOffset));
+                    g.CubicBezierTo(new Point(innerCtrlX, yBot - span * 0.14), new Point(innerCtrlX, yTop + span * 0.14), new Point(lx, yTop + tipOffset));
+                    g.EndFigure(true);
+                }
             }
-            ctx.DrawGeometry(null, pen, geo);
+            ctx.DrawGeometry(fg, null, geo);
             return;
         }
 
