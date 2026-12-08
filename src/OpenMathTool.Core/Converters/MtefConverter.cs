@@ -93,9 +93,6 @@ public static class MtefConverter
             new MtefFontDefRecord(3, "Symbol"),
             new MtefFontDefRecord(5, "Courier New"),
             new MtefFontDefRecord(4, "MT Extra"),
-            new MtefFontStyleDefRecord(3, 0),
-            new MtefColorDefRecord(0, [0, 0, 0], null),
-            new MtefColorRecord(1),
             new MtefRawRecord((byte)MtefRecordType.EqnPrefs, DefaultEqnPrefsPayload),
             new MtefSimpleRecord(MtefRecordType.Full),
             ToLineRecord(node)
@@ -327,26 +324,26 @@ public static class MtefConverter
                     _ => TfVariable
                 };
                 foreach (char ch in id.Text)
-                    target.Add(new MtefCharRecord(0, 0, 0, tf, ch, null, Array.Empty<MtefEmbellRecord>()));
+                    target.Add(CreateCharRecord(tf, ch));
                 break;
 
             case MathNumberNode num:
                 foreach (char ch in num.Text)
-                    target.Add(new MtefCharRecord(0, 0, 0, TfNumber, ch, null, Array.Empty<MtefEmbellRecord>()));
+                    target.Add(CreateCharRecord(TfNumber, ch));
                 break;
 
             case MathOperatorNode op:
                 foreach (char ch in op.Text)
-                    target.Add(new MtefCharRecord(0, 0, 0, TfSymbol, ch, null, Array.Empty<MtefEmbellRecord>()));
+                    target.Add(CreateOperatorCharRecord(ch));
                 break;
 
             case MathTextNode txt:
                 foreach (char ch in txt.Text)
-                    target.Add(new MtefCharRecord(0, 0, 0, TfText, ch, null, Array.Empty<MtefEmbellRecord>()));
+                    target.Add(CreateCharRecord(TfText, ch));
                 break;
 
             case MathSpaceNode:
-                target.Add(new MtefCharRecord(0, 0, 0, TfText, ' ', null, Array.Empty<MtefEmbellRecord>()));
+                target.Add(CreateCharRecord(TfText, ' '));
                 break;
 
             case MathFractionNode frac:
@@ -480,6 +477,57 @@ public static class MtefConverter
                 }
                 break;
         }
+    }
+
+    private static MtefCharRecord CreateCharRecord(int typeface, char ch)
+    {
+        byte? fontPos = ch is >= '\u0020' and <= '\u007E' ? (byte)ch : null;
+        byte opts = fontPos.HasValue ? (byte)0x04 : (byte)0x00;
+        return new MtefCharRecord(opts, 0, 0, typeface, ch, fontPos, Array.Empty<MtefEmbellRecord>());
+    }
+
+    private static MtefCharRecord CreateOperatorCharRecord(char ch)
+    {
+        byte? fontPos = ch switch
+        {
+            >= '\u0020' and <= '\u007E' => (byte)ch,
+            '\u2212' => 0x2D, // − (Symbol font 0x2D, keeps MtCode 0x2212)
+            '\u00B1' => 0xB1, // ±
+            '\u00D7' => 0xB4, // ×
+            '\u00F7' => 0xB8, // ÷
+            '\u2190' => 0xAC, // ←
+            '\u2192' => 0xAE, // →
+            '\u2194' => 0xAB, // ↔
+            '\u21D0' => 0xDC, // ⇐
+            '\u21D2' => 0xDE, // ⇒
+            '\u21D4' => 0xDB, // ⇔
+            '\u221E' => 0xA5, // ∞
+            '\u2264' => 0xA3, // ≤
+            '\u2265' => 0xB3, // ≥
+            '\u2260' => 0xB9, // ≠
+            '\u2261' => 0xBA, // ≡
+            '\u2248' => 0xBB, // ≈
+            '\u2208' => 0xCE, // ∈
+            '\u2209' => 0xCF, // ∉
+            '\u2282' => 0xCC, // ⊂
+            '\u2283' => 0xC9, // ⊃
+            '\u2286' => 0xCD, // ⊆
+            '\u2287' => 0xCA, // ⊇
+            '\u222A' => 0xC8, // ∪
+            '\u2229' => 0xC7, // ∩
+            '\u2200' => 0x22, // ∀
+            '\u2203' => 0x24, // ∃
+            '\u2202' => 0xB6, // ∂
+            '\u2207' => 0xD1, // ∇
+            '\u22C5' => 0xD7, // ⋅
+            '\u00AC' => 0xD8, // ¬
+            '\u2227' => 0xD9, // ∧
+            '\u2228' => 0xDA, // ∨
+            _ => null
+        };
+
+        byte opts = fontPos.HasValue ? (byte)0x04 : (byte)0x00;
+        return new MtefCharRecord(opts, 0, 0, TfSymbol, ch, fontPos, Array.Empty<MtefEmbellRecord>());
     }
 
     private static bool IsEmptyNode(MathNode node)

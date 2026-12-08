@@ -143,6 +143,31 @@ public class MtefTests
         Assert.Equal([0x00, 0x00, 0x03, 0x00, 0x04, 0x00], objInfo);
     }
 
+    [Fact]
+    public void Mtef_Operators_NormalizeMinusAndEncodeSymbolFontPositions()
+    {
+        var ast = MathNode.Row(
+            MathNode.Id("a"),
+            MathNode.Op("\u2212"),
+            MathNode.Id("b"),
+            MathNode.Op("\u00B1"),
+            MathNode.Id("c"),
+            MathNode.Op("\u2264"),
+            MathNode.Num("0"));
+
+        byte[] bytes = MtefConverter.ToBytes(ast);
+        var stream = MtefReader.Read(bytes);
+        var line = Assert.Single(stream.Records.OfType<MtefLineRecord>());
+        var chars = line.Children.OfType<MtefCharRecord>().ToList();
+
+        Assert.Contains(chars, c => c.MtCode == '\u2212' && c.FontPosition == 0x2D && (c.Options & 0x04) != 0);
+        Assert.Contains(chars, c => c.MtCode == '\u00B1' && c.FontPosition == 0xB1 && (c.Options & 0x04) != 0);
+        Assert.Contains(chars, c => c.MtCode == '\u2264' && c.FontPosition == 0xA3 && (c.Options & 0x04) != 0);
+
+        var roundTripped = MtefConverter.FromBytes(bytes);
+        Assert.Equal(ast, roundTripped);
+    }
+
     internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)
     {
         // 512-byte sectors:
