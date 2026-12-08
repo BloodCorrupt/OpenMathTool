@@ -121,6 +121,12 @@
                   size="normal"
                   imageMso="Info"
                   onAction="OnAbout" />
+          <checkBox id="chkPreferOpenMathToolOnDoubleClick"
+                    label="Double-click -&gt; Open Math Tool"
+                    getPressed="GetPreferOpenMathTool"
+                    onAction="OnTogglePreferOpenMathTool"
+                    screentip="Open equations in Open Math Tool on double-click"
+                    supertip="When checked, double-clicking an equation in Word opens Open Math Tool instead of MathType even when MathType is installed." />
         </group>
       </tab>
     </tabs>

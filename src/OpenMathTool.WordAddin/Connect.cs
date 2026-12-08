@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace OpenMathTool.WordAddin;
 
@@ -76,6 +77,16 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
     public object? GetRibbonImage(IRibbonControl control)
     {
         return RibbonImageProvider.GetPictureDispForControl(control?.Id ?? string.Empty);
+    }
+
+    public bool GetPreferOpenMathTool(IRibbonControl control)
+    {
+        return DoubleClickPreferenceStore.GetPreferOpenMathTool();
+    }
+
+    public void OnTogglePreferOpenMathTool(IRibbonControl control, bool pressed)
+    {
+        DoubleClickPreferenceStore.SetPreferOpenMathTool(pressed);
     }
 
     public void OnInsertInline(IRibbonControl control) => InsertWithPlacement(EquationPlacement.Inline);

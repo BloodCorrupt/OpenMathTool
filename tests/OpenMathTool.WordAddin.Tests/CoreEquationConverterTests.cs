@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Microsoft.Win32;
 using Xunit;
 
 namespace OpenMathTool.WordAddin.Tests;
@@ -53,6 +54,30 @@ public sealed class CoreEquationConverterTests
         Assert.Contains("OnEditSelected", xml);
         Assert.Contains("OnScanAndConvert", xml);
         Assert.Contains("OnToggleTex", xml);
+        Assert.Contains("chkPreferOpenMathToolOnDoubleClick", xml);
+        Assert.Contains("GetPreferOpenMathTool", xml);
+        Assert.Contains("OnTogglePreferOpenMathTool", xml);
+        Assert.Contains("label=\"Open Math Tool\"", xml);
         Assert.NotNull(doc.Root);
+    }
+
+    [Fact]
+    public void DoubleClickPreferenceStore_DefaultsFalse_AndPersistsToggle()
+    {
+        string testKey = $@"Software\OpenMathTool_Test_{Guid.NewGuid():N}";
+        try
+        {
+            Assert.False(DoubleClickPreferenceStore.GetPreferOpenMathTool(testKey));
+
+            DoubleClickPreferenceStore.SetPreferOpenMathTool(true, testKey);
+            Assert.True(DoubleClickPreferenceStore.GetPreferOpenMathTool(testKey));
+
+            DoubleClickPreferenceStore.SetPreferOpenMathTool(false, testKey);
+            Assert.False(DoubleClickPreferenceStore.GetPreferOpenMathTool(testKey));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(testKey, throwOnMissingSubKey: false);
+        }
     }
 }

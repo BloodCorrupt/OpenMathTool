@@ -24,6 +24,32 @@ Public Function IsMathTypeInstalled() As Boolean
                        Or CheckLocalServerRegistry("HKEY_CLASSES_ROOT\WOW6432Node\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32\")
 End Function
 
+Public Function IsPreferOpenMathToolOnDoubleClick() As Boolean
+    On Error GoTo NotSet
+    Dim sh As Object
+    Set sh = CreateObject("WScript.Shell")
+    Dim val As Variant
+    val = sh.RegRead("HKCU\Software\OpenMathTool\PreferOpenMathToolOnDoubleClick")
+    IsPreferOpenMathToolOnDoubleClick = (CLng(val) <> 0)
+    Exit Function
+NotSet:
+    IsPreferOpenMathToolOnDoubleClick = False
+End Function
+
+Public Sub GetPreferOpenMathTool(control As IRibbonControl, ByRef returnedVal As Variant)
+    AutoExec
+    returnedVal = IsPreferOpenMathToolOnDoubleClick()
+End Sub
+
+Public Sub OnTogglePreferOpenMathTool(control As IRibbonControl, pressed As Boolean)
+    AutoExec
+    On Error Resume Next
+    Dim sh As Object
+    Set sh = CreateObject("WScript.Shell")
+    sh.RegWrite "HKCU\Software\OpenMathTool\PreferOpenMathToolOnDoubleClick", IIf(pressed, 1, 0), "REG_DWORD"
+    On Error GoTo 0
+End Sub
+
 Private Function CheckLocalServerRegistry(ByVal regPath As String) As Boolean
     On Error GoTo NotFound
     Dim sh As Object, fso As Object

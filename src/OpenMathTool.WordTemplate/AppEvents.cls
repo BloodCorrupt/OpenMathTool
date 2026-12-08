@@ -24,13 +24,13 @@ Private Sub App_WindowBeforeDoubleClick(ByVal Sel As Selection, Cancel As Boolea
 
     If Not OpenMathToolCommands.IsMathTypeOleProgId(progId) Then Exit Sub
 
-    If OpenMathToolCommands.IsMathTypeInstalled() Then
-        ' MathType is installed: let Word open it natively
-        Cancel = False
-    Else
-        ' MathType is not installed: proxy double-click to Open Math Tool
+    If OpenMathToolCommands.IsPreferOpenMathToolOnDoubleClick() Or Not OpenMathToolCommands.IsMathTypeInstalled() Then
+        ' Override enabled or MathType is not installed: open in Open Math Tool
         Cancel = True
         OpenMathToolCommands.OnEditSelected Nothing
+    Else
+        ' MathType is installed and override is unchecked: let Word open MathType natively
+        Cancel = False
     End If
     Exit Sub
 
