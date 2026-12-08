@@ -106,7 +106,7 @@ public static class WordCliRunner
     {
         var eqNativeBytes = MtefConverter.ToBytes(ast, includeOleHeader: true);
         var oleBytes = OleCompoundFileWriter.CreateMathTypeOleBytes(eqNativeBytes);
-        var preview = EquationBitmapRenderer.Render(ast);
+        var preview = EquationBitmapRenderer.RenderWmf(ast);
 
         string wPt = preview.WidthPt.ToString("0.##", CultureInfo.InvariantCulture);
         string hPt = preview.HeightPt.ToString("0.##", CultureInfo.InvariantCulture);
@@ -201,7 +201,7 @@ public static class WordCliRunner
                             new XElement(relNs + "Relationship",
                                 new XAttribute("Id", "rId10"),
                                 new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"),
-                                new XAttribute("Target", "media/image1.png")),
+                                new XAttribute("Target", "media/image1.wmf")),
                             new XElement(relNs + "Relationship",
                                 new XAttribute("Id", "rId11"),
                                 new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject"),
@@ -217,10 +217,10 @@ public static class WordCliRunner
                             new XAttribute(XNamespace.Xmlns + "o", oNs.NamespaceName),
                             new XElement(WordNs + "body", p)))),
                 new XElement(PkgNs + "part",
-                    new XAttribute(PkgNs + "name", "/word/media/image1.png"),
-                    new XAttribute(PkgNs + "contentType", "image/png"),
+                    new XAttribute(PkgNs + "name", "/word/media/image1.wmf"),
+                    new XAttribute(PkgNs + "contentType", "image/x-wmf"),
                     new XAttribute(PkgNs + "compression", "store"),
-                    new XElement(PkgNs + "binaryData", Convert.ToBase64String(preview.PngBytes))),
+                    new XElement(PkgNs + "binaryData", Convert.ToBase64String(preview.WmfBytes))),
                 new XElement(PkgNs + "part",
                     new XAttribute(PkgNs + "name", "/word/embeddings/oleObject1.bin"),
                     new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-officedocument.oleObject"),

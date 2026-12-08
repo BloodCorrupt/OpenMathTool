@@ -36,7 +36,7 @@ public static class EquationDetector
     public static IReadOnlyList<DetectedEquation> ScanDocx(string docxPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(docxPath);
-        using var fs = File.OpenRead(docxPath);
+        using var fs = new FileStream(docxPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         return ScanDocx(fs);
     }
 
