@@ -92,6 +92,7 @@ public class MtefTests
         var line = Assert.IsType<MtefLineRecord>(mtefStream.Records.OfType<MtefLineRecord>().Single());
         var fenceTmpl = Assert.Single(line.Children.OfType<MtefTmplRecord>(), t => t.Selector == 3);
         Assert.Equal((ushort)0x0003, fenceTmpl.Variation);
+        Assert.All(fenceTmpl.Slots.OfType<MtefCharRecord>(), ch => Assert.Equal(22, ch.Typeface));
 
         var fromMtef = MtefConverter.FromBytes(mtefBytes);
         string omml = OmmlConverter.ToOmml(fromMtef);

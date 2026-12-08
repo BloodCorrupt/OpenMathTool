@@ -42,6 +42,7 @@ public static class MtefConverter
     private const int TfSymbol = 6;
     private const int TfVector = 7;
     private const int TfNumber = 8;
+    private const int TfExpand = 22;
 
     private static readonly HashSet<char> OperatorChars =
     [
@@ -408,9 +409,9 @@ public static class MtefConverter
                     (!string.IsNullOrEmpty(fence.CloseDelimiter) ? 0x0002 : 0));
                 var fenceSlots = new List<MtefRecord> { ToLineRecord(fence.Content) };
                 if (!string.IsNullOrEmpty(fence.OpenDelimiter))
-                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfSymbol, fence.OpenDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
+                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfExpand, fence.OpenDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
                 if (!string.IsNullOrEmpty(fence.CloseDelimiter))
-                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfSymbol, fence.CloseDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
+                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfExpand, fence.CloseDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
                 target.Add(new MtefTmplRecord(0, 0, 0, fenceSel, fenceVar, 0, fenceSlots));
                 break;
 
