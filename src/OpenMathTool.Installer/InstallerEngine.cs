@@ -170,7 +170,7 @@ public sealed class InstallerEngine
                 shortcutPath: options.ShortcutPath,
                 targetPath: appExePath,
                 workingDirectory: appTargetDir,
-                description: "OpenMathTool Equation Editor",
+                description: "Open Math Tool Equation Editor",
                 iconPath: appExePath);
 
             // 6. Register Windows Add/Remove Programs Uninstall entry
@@ -251,7 +251,7 @@ public sealed class InstallerEngine
 
             Report(100, options.DryRun
                 ? "Dry-run uninstallation completed."
-                : "OpenMathTool has been uninstalled.");
+                : "Open Math Tool has been uninstalled.");
 
             return new InstallResult(true, log[^1], log, ScheduledSelfDelete: scheduledSelfDelete);
         }
@@ -285,7 +285,7 @@ public sealed class InstallerEngine
 
         var wordAddinKey = @"Software\Microsoft\Office\Word\Addins\OpenMathTool.WordAddin";
         _registry.SetStringValue(wordAddinKey, "FriendlyName", InstallerOptions.ProductName);
-        _registry.SetStringValue(wordAddinKey, "Description", "OpenMathTool Equation Editor and Converter for Microsoft Word");
+        _registry.SetStringValue(wordAddinKey, "Description", "Open Math Tool Equation Editor and Converter for Microsoft Word");
         _registry.SetDwordValue(wordAddinKey, "LoadBehavior", 3);
         _registry.SetDwordValue(wordAddinKey, "CommandLineSafe", 1);
     }

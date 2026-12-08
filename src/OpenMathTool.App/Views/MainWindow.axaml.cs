@@ -157,7 +157,7 @@ public partial class MainWindow : Window
             DefaultExtension = "omtx",
             FileTypeChoices =
             [
-                new FilePickerFileType("OpenMathTool (.omtx)") { Patterns = ["*.omtx"] },
+                new FilePickerFileType("Open Math Tool (.omtx)") { Patterns = ["*.omtx"] },
                 new FilePickerFileType("MathML (.mml)") { Patterns = ["*.mml"] },
                 new FilePickerFileType("SVG (.svg)") { Patterns = ["*.svg"] },
                 new FilePickerFileType("Word OMML (.omml)") { Patterns = ["*.omml"] },
@@ -407,15 +407,15 @@ public partial class MainWindow : Window
     private async void OnHelpWordClick(object? sender, RoutedEventArgs e)
     {
         await ShowInfoDialogAsync("Using with Microsoft Word",
-            "1. From Word's OpenMathTool tab, click Inline, Display, or Right-numbered to insert native MathType OLE (Equation.DSMT4) equations.\n" +
-            "2. Select any MathType or Word OMML equation in Word and click Edit Selected to open it in OpenMathTool.\n" +
+            "1. From Word's Open Math Tool tab, click Inline, Display, or Right-numbered to insert native MathType OLE (Equation.DSMT4) equations.\n" +
+            "2. Select any MathType or Word OMML equation in Word and click Edit Selected to open it in Open Math Tool.\n" +
             "3. Or click Copy for Word to copy OMML/MathML directly to your clipboard.");
     }
 
     private async void OnHelpAboutClick(object? sender, RoutedEventArgs e)
     {
-        await ShowInfoDialogAsync("About OpenMathTool",
-            "OpenMathTool — Equation Studio v1.0.0\n" +
+        await ShowInfoDialogAsync("About Open Math Tool",
+            "Open Math Tool — Equation Studio v1.0.0\n" +
             "Fast Avalonia UI MathType-compatible editor with native Equation.DSMT4 OLE, OMML, MathML, LaTeX, SVG, and Bangla Unicode support.");
     }
 

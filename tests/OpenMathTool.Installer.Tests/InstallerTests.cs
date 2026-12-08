@@ -43,6 +43,8 @@ public sealed class InstallerTests : IDisposable
 
         var fromExe = InstallerOptions.ParseArgs([], @"C:\Apps\OpenMathTool-Uninstall.exe");
         Assert.Equal(InstallerMode.Uninstall, fromExe.Mode);
+        Assert.Equal("Open Math Tool.lnk", Path.GetFileName(InstallerOptions.GetDefaultShortcutPath()));
+        Assert.Equal("Open Math Tool", InstallerOptions.ProductName);
     }
 
     [Fact]
@@ -90,7 +92,7 @@ public sealed class InstallerTests : IDisposable
         Assert.Equal(expectedComhost, registry.GetStringValue($@"Software\Classes\CLSID\{guid}\InprocServer32", null));
         Assert.Equal("Both", registry.GetStringValue($@"Software\Classes\CLSID\{guid}\InprocServer32", "ThreadingModel"));
         Assert.Equal(guid, registry.GetStringValue(@"Software\Classes\OpenMathTool.WordAddin\CLSID", null));
-        Assert.Equal("OpenMathTool", registry.GetStringValue(@"Software\Microsoft\Office\Word\Addins\OpenMathTool.WordAddin", "FriendlyName"));
+        Assert.Equal("Open Math Tool", registry.GetStringValue(@"Software\Microsoft\Office\Word\Addins\OpenMathTool.WordAddin", "FriendlyName"));
 
         using (var addinKey = Registry.CurrentUser.OpenSubKey($@"{_testRegistryPrefix}\Software\Microsoft\Office\Word\Addins\OpenMathTool.WordAddin"))
         {
@@ -101,7 +103,7 @@ public sealed class InstallerTests : IDisposable
         using (var uninstKey = Registry.CurrentUser.OpenSubKey($@"{_testRegistryPrefix}\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool"))
         {
             Assert.NotNull(uninstKey);
-            Assert.Equal("OpenMathTool", uninstKey!.GetValue("DisplayName"));
+            Assert.Equal("Open Math Tool", uninstKey!.GetValue("DisplayName"));
             Assert.Equal(InstallerOptions.AppVersion, uninstKey.GetValue("DisplayVersion"));
             Assert.Equal(InstallerOptions.Publisher, uninstKey.GetValue("Publisher"));
             Assert.Equal(installDir, uninstKey.GetValue("InstallLocation"));

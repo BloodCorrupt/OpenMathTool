@@ -2,6 +2,66 @@ Attribute VB_Name = "OpenMathToolCommands"
 Option Explicit
 
 Private mChapterPrefix As String
+Private mAppEvents As AppEvents
+
+Public Sub AutoExec()
+    On Error Resume Next
+    If mAppEvents Is Nothing Then
+        Set mAppEvents = New AppEvents
+        Set mAppEvents.App = Application
+    End If
+    On Error GoTo 0
+End Sub
+
+Public Function IsMathTypeOleProgId(ByVal progId As String) As Boolean
+    Dim p As String
+    p = LCase$(Trim$(progId))
+    IsMathTypeOleProgId = (p = "equation.dsmt4" Or p = "equation.3" Or p = "equation.2" Or p = "equation")
+End Function
+
+Public Function IsMathTypeInstalled() As Boolean
+    IsMathTypeInstalled = CheckLocalServerRegistry("HKEY_CLASSES_ROOT\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32\") _
+                       Or CheckLocalServerRegistry("HKEY_CLASSES_ROOT\WOW6432Node\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32\")
+End Function
+
+Private Function CheckLocalServerRegistry(ByVal regPath As String) As Boolean
+    On Error GoTo NotFound
+    Dim sh As Object, fso As Object
+    Set sh = CreateObject("WScript.Shell")
+    Set fso = CreateObject("Scripting.FileSystemObject")
+
+    Dim rawVal As String
+    rawVal = Trim$(CStr(sh.RegRead(regPath)))
+    If Len(rawVal) = 0 Then GoTo NotFound
+
+    Dim exePath As String
+    If Left$(rawVal, 1) = """" Then
+        Dim closeQuote As Long
+        closeQuote = InStr(2, rawVal, """")
+        If closeQuote > 2 Then
+            exePath = Mid$(rawVal, 2, closeQuote - 2)
+        Else
+            exePath = Replace(rawVal, """", "")
+        End If
+    Else
+        Dim exePos As Long
+        exePos = InStr(1, rawVal, ".exe", vbTextCompare)
+        If exePos > 0 Then
+            exePath = Left$(rawVal, exePos + 3)
+        Else
+            exePath = rawVal
+        End If
+    End If
+
+    exePath = Trim$(exePath)
+    If Len(exePath) > 0 And fso.FileExists(exePath) Then
+        CheckLocalServerRegistry = True
+        Exit Function
+    End If
+
+NotFound:
+    CheckLocalServerRegistry = False
+End Function
 
 Private Function GetOpenMathToolExe() As String
     Dim fso As Object
@@ -35,7 +95,7 @@ Private Function EnsureExeFound() As String
     Dim exe As String
     exe = GetOpenMathToolExe()
     If Len(exe) = 0 Then
-        MsgBox "OpenMathTool.App.exe was not found. Please run OpenMathTool-Setup.exe to install.", vbExclamation, "OpenMathTool"
+        MsgBox "OpenMathTool.App.exe was not found. Please run OpenMathTool-Setup.exe to install.", vbExclamation, "Open Math Tool"
     End If
     EnsureExeFound = exe
 End Function
@@ -93,7 +153,7 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
     If Len(exe) = 0 Then Exit Sub
 
     If Documents.Count = 0 Then
-        MsgBox "Please open a Word document first.", vbInformation, "OpenMathTool"
+        MsgBox "Please open a Word document first.", vbInformation, "Open Math Tool"
         Exit Sub
     End If
 
@@ -151,7 +211,8 @@ Public Sub OnInsertRightNumbered(control As IRibbonControl)
     InsertEquationCommon "mathtype-ole", False, True
 End Sub
 
-Public Sub OnEditSelected(control As IRibbonControl)
+Public Sub OnEditSelected(Optional control As IRibbonControl = Nothing)
+    AutoExec
     Dim exe As String
     exe = EnsureExeFound()
     If Len(exe) = 0 Then Exit Sub
@@ -176,7 +237,7 @@ Public Sub OnEditSelected(control As IRibbonControl)
         WriteUtf8Text inFile, targetRange.WordOpenXML
         outFormat = "mathtype-ole"
     Else
-        MsgBox "Please select an equation (MathType OLE, OMML, or SVG) first.", vbInformation, "OpenMathTool"
+        MsgBox "Please select an equation (MathType OLE, OMML, or SVG) first.", vbInformation, "Open Math Tool"
         Exit Sub
     End If
 
@@ -220,7 +281,7 @@ End Sub
 Public Sub OnInsertReference(control As IRibbonControl)
     If Documents.Count = 0 Then Exit Sub
     Dim num As String
-    num = InputBox("Enter equation number or bookmark name to reference (e.g. 1.1):", "OpenMathTool - Insert Reference", "1")
+    num = InputBox("Enter equation number or bookmark name to reference (e.g. 1.1):", "Open Math Tool - Insert Reference", "1")
     If Len(num) > 0 Then
         Selection.TypeText "(" & num & ")"
     End If
@@ -228,7 +289,7 @@ End Sub
 
 Public Sub OnChaptersSections(control As IRibbonControl)
     Dim ch As String
-    ch = InputBox("Enter chapter prefix for equation numbers (leave blank for none):", "OpenMathTool - Chapters & Sections", mChapterPrefix)
+    ch = InputBox("Enter chapter prefix for equation numbers (leave blank for none):", "Open Math Tool - Chapters & Sections", mChapterPrefix)
     mChapterPrefix = Trim$(ch)
 End Sub
 
@@ -243,7 +304,7 @@ Public Sub OnPrevEquation(control As IRibbonControl)
             Exit Sub
         End If
     Next i
-    MsgBox "No previous Word equation found.", vbInformation, "OpenMathTool"
+    MsgBox "No previous Word equation found.", vbInformation, "Open Math Tool"
 End Sub
 
 Public Sub OnNextEquation(control As IRibbonControl)
@@ -257,7 +318,7 @@ Public Sub OnNextEquation(control As IRibbonControl)
             Exit Sub
         End If
     Next i
-    MsgBox "No next Word equation found.", vbInformation, "OpenMathTool"
+    MsgBox "No next Word equation found.", vbInformation, "Open Math Tool"
 End Sub
 
 Public Sub OnEquationPreferences(control As IRibbonControl)
@@ -279,12 +340,12 @@ Public Sub OnConvertEquations(control As IRibbonControl)
     If Selection.Type <> wdSelectionIP Then
         choice = MsgBox("Convert equations in the SELECTED SECTION only?" & vbCrLf & _
                         "Yes = Selected Section" & vbCrLf & _
-                        "No = Whole Document", vbYesNoCancel + vbQuestion, "OpenMathTool - Convert Equations")
+                        "No = Whole Document", vbYesNoCancel + vbQuestion, "Open Math Tool - Convert Equations")
         If choice = vbCancel Then Exit Sub
         useSelection = (choice = vbYes)
     Else
         choice = MsgBox("Scan WHOLE DOCUMENT and convert MathType OLE/SVG equations to Word OMML equations?", _
-                        vbYesNo + vbQuestion, "OpenMathTool - Convert Equations")
+                        vbYesNo + vbQuestion, "Open Math Tool - Convert Equations")
         If choice <> vbYes Then Exit Sub
         useSelection = False
     End If
@@ -313,7 +374,7 @@ Public Sub OnConvertEquations(control As IRibbonControl)
         If Len(Trim$(xmlOut)) > 0 Then
             targetRange.Delete
             targetRange.InsertXML xmlOut
-            MsgBox "Conversion complete!", vbInformation, "OpenMathTool"
+            MsgBox "Conversion complete!", vbInformation, "Open Math Tool"
         End If
     End If
 
@@ -353,7 +414,7 @@ Public Sub OnToggleTex(control As IRibbonControl)
         Dim selText As String
         selText = Trim$(Selection.Text)
         If Len(selText) = 0 Then
-            MsgBox "Select a $...$ LaTeX expression or a Word equation first.", vbInformation, "OpenMathTool"
+            MsgBox "Select a $...$ LaTeX expression or a Word equation first.", vbInformation, "Open Math Tool"
             Exit Sub
         End If
         WriteUtf8Text inFile, selText
@@ -380,7 +441,7 @@ Public Sub OnOpenEditor(control As IRibbonControl)
 End Sub
 
 Public Sub OnAbout(control As IRibbonControl)
-    MsgBox "OpenMathTool v1.0.0" & vbCrLf & _
+    MsgBox "Open Math Tool v1.0.0" & vbCrLf & _
            "Fast Avalonia MathType-Compatible Suite & Word 2007-365 Template Add-in.", _
-           vbInformation, "About OpenMathTool"
+           vbInformation, "About Open Math Tool"
 End Sub

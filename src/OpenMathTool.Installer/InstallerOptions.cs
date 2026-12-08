@@ -13,8 +13,8 @@ public sealed class InstallerOptions
     // Default GUID; kept in sync with OpenMathTool.WordAddin COM class GUID.
     public const string DefaultAddinGuid = "{8F4A2E10-7C3B-4D9A-9E51-2B6C4D8E0F12}";
     public const string AppVersion = "1.0.0";
-    public const string Publisher = "OpenMathTool";
-    public const string ProductName = "OpenMathTool";
+    public const string Publisher = "Open Math Tool";
+    public const string ProductName = "Open Math Tool";
 
     public InstallerMode Mode { get; set; } = InstallerMode.Install;
     public bool Silent { get; set; }
@@ -34,7 +34,7 @@ public sealed class InstallerOptions
     public static string GetDefaultShortcutPath()
     {
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        return Path.Combine(programs, "OpenMathTool.lnk");
+        return Path.Combine(programs, "Open Math Tool.lnk");
     }
 
     public static string NormalizeGuid(string guid)

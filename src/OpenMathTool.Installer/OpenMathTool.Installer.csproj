@@ -11,9 +11,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\..\assets\openmathtool.ico</ApplicationIcon>
     <Version>1.0.0</Version>
-    <Product>OpenMathTool</Product>
-    <Company>OpenMathTool</Company>
-    <Description>Native Windows Installer and Uninstaller for OpenMathTool</Description>
+        <Product>Open Math Tool</Product>
+    <Company>Open Math Tool</Company>
+    <Description>Native Windows Installer and Uninstaller for Open Math Tool</Description>
   </PropertyGroup>
 
   <ItemGroup>

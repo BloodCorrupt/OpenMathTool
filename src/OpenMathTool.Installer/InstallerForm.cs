@@ -20,7 +20,7 @@ public sealed class InstallerForm : Form
         _options = options;
 
         var isUninstall = _options.Mode == InstallerMode.Uninstall;
-        Text = isUninstall ? "OpenMathTool Uninstaller" : "OpenMathTool Setup";
+        Text = isUninstall ? "Open Math Tool Uninstaller" : "Open Math Tool Setup";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -38,7 +38,7 @@ public sealed class InstallerForm : Form
 
         var titleLabel = new Label
         {
-            Text = isUninstall ? "Uninstall OpenMathTool" : "Install OpenMathTool",
+            Text = isUninstall ? "Uninstall Open Math Tool" : "Install Open Math Tool",
             ForeColor = Color.White,
             Font = new Font("Segoe UI", 14f, FontStyle.Bold),
             AutoSize = true,
@@ -48,7 +48,7 @@ public sealed class InstallerForm : Form
         var subtitleLabel = new Label
         {
             Text = isUninstall
-                ? "Removes OpenMathTool, Word COM Add-in registration, and shortcuts"
+                ? "Removes Open Math Tool, Word COM Add-in registration, and shortcuts"
                 : $"Equation Editor & Word 2007-365 COM Add-in (v{InstallerOptions.AppVersion})",
             ForeColor = Color.FromArgb(226, 232, 240),
             Font = new Font("Segoe UI", 9f),
@@ -87,7 +87,7 @@ public sealed class InstallerForm : Form
         {
             Text = isUninstall
                 ? "This will remove all installed files, Word Add-in registry keys, and Start Menu shortcut."
-                : "Includes: OpenMathTool Desktop Editor, Word COM Add-in (HKCU), and Start Menu shortcut.",
+                : "Includes: Open Math Tool Desktop Editor, Word COM Add-in (HKCU), and Start Menu shortcut.",
             Location = new Point(20, 148),
             Size = new Size(520, 22),
             ForeColor = Color.FromArgb(71, 85, 105)
@@ -158,7 +158,7 @@ public sealed class InstallerForm : Form
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Select OpenMathTool installation folder",
+            Description = "Select Open Math Tool installation folder",
             SelectedPath = _installDirBox.Text
         };
 

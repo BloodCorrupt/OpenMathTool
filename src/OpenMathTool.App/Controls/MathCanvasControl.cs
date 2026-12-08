@@ -747,10 +747,12 @@ public sealed class MathCanvasControl : Control
             case RadicalNode rad:
             {
                 var body = MeasureNode(rad.Radicand, fontSize);
-                double surdW = fontSize * 0.52;
-                double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
-                double w = Math.Max(surdW, idxW + fontSize * 0.2) + body.Width + fontSize * 0.14;
-                double topPad = fontSize * 0.16;
+                double idxSize = Math.Max(10, fontSize * 0.58);
+                var idxM = rad.Index is not null ? MeasureNode(rad.Index, idxSize) : null;
+                double hookW = fontSize * 0.70;
+                double idxW = idxM is not null ? Math.Max(0, idxM.Width - hookW * 0.25) : 0;
+                double topPad = Math.Max(fontSize * 0.18, idxM is not null ? idxM.Height * 0.35 : 0);
+                double w = idxW + hookW + body.Width + fontSize * 0.18;
                 return new MeasuredSize(w, body.Height + topPad, body.Baseline + topPad);
             }
 
@@ -895,12 +897,18 @@ public sealed class MathCanvasControl : Control
 
             case RadicalNode rad:
             {
-                double surdW = fontSize * 0.52;
-                double idxW = rad.Index is not null ? MeasureNode(rad.Index, fontSize * 0.55).Width : 0;
-                double prefixW = Math.Max(surdW, idxW + fontSize * 0.2);
-                if (rad.Index is not null)
-                    children.Add(ArrangeNode(rad.Index, x + 2, y + 2, fontSize * 0.55));
-                children.Add(ArrangeNode(rad.Radicand, x + prefixW + fontSize * 0.06, y + fontSize * 0.16, fontSize));
+                double idxSize = Math.Max(10, fontSize * 0.58);
+                var idxM = rad.Index is not null ? MeasureNode(rad.Index, idxSize) : null;
+                double hookW = fontSize * 0.70;
+                double idxW = idxM is not null ? Math.Max(0, idxM.Width - hookW * 0.25) : 0;
+                double topPad = Math.Max(fontSize * 0.18, idxM is not null ? idxM.Height * 0.35 : 0);
+                if (rad.Index is not null && idxM is not null)
+                {
+                    double topY = y + topPad - fontSize * 0.11;
+                    double idxY = Math.Max(y, topY - idxM.Height * 0.28);
+                    children.Add(ArrangeNode(rad.Index, x, idxY, idxSize));
+                }
+                children.Add(ArrangeNode(rad.Radicand, x + idxW + hookW + fontSize * 0.06, y + topPad, fontSize));
                 return new LayoutBox(rad, new Rect(x, y, m.Width, m.Height), y + m.Baseline, children);
             }
 
@@ -1085,17 +1093,21 @@ public sealed class MathCanvasControl : Control
                     DrawLayout(ctx, box.Children[0], fg);
                 DrawLayout(ctx, bodyBox, fg);
 
-                double rx = bodyBox.Bounds.X - 6;
-                double topY = bodyBox.Bounds.Top - 3;
+                double fontSize = BaseFontSize * EstimateScale(box);
+                double hookW = fontSize * 0.70;
+                double topX = bodyBox.Bounds.X - fontSize * 0.06;
+                double leftX = topX - hookW;
+                double kneeX = leftX + hookW * 0.45;
+                double topY = bodyBox.Bounds.Top - fontSize * 0.11;
                 double botY = bodyBox.Bounds.Bottom;
                 double midY = (topY + botY) * 0.55;
                 var geo = new StreamGeometry();
                 using (var g = geo.Open())
                 {
-                    g.BeginFigure(new Point(rx - 10, midY), false);
-                    g.LineTo(new Point(rx - 6, botY - 2));
-                    g.LineTo(new Point(rx, topY));
-                    g.LineTo(new Point(bodyBox.Bounds.Right + 3, topY));
+                    g.BeginFigure(new Point(leftX, midY), false);
+                    g.LineTo(new Point(kneeX, botY - 2));
+                    g.LineTo(new Point(topX, topY));
+                    g.LineTo(new Point(bodyBox.Bounds.Right + fontSize * 0.12, topY));
                 }
                 ctx.DrawGeometry(null, pen, geo);
                 break;
@@ -1255,6 +1267,7 @@ public sealed class MathCanvasControl : Control
         {
             if (curr is FractionNode) scale *= 0.95;
             else if (curr is ScriptNode s && !ReferenceEquals(s.Base, prev)) scale *= 0.62;
+            else if (curr is RadicalNode rad && ReferenceEquals(rad.Index, prev)) scale *= 0.58;
             prev = curr;
             curr = curr.Parent;
         }

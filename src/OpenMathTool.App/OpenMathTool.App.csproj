@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="..\..\assets\openmathtool.ico" Link="Assets\openmathtool.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\OpenMathTool.Core\OpenMathTool.Core.csproj" />
   </ItemGroup>
 </Project>

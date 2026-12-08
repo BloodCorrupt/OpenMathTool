@@ -21,7 +21,7 @@ public sealed class SymbolPickerForm : Form
 
     public SymbolPickerForm()
     {
-        Text = "OpenMathTool — Insert Symbol";
+        Text = "Open Math Tool — Insert Symbol";
         ClientSize = new Size(430, 310);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;

@@ -96,7 +96,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to insert equation: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -110,13 +110,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
             if (!bridge.EditSelectedEquation(out string statusMessage)
                 && !string.Equals(statusMessage, "Edit cancelled.", StringComparison.Ordinal))
             {
-                MessageBox.Show(statusMessage, "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(statusMessage, "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to edit selected equation: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -136,7 +136,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to insert symbol: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -154,7 +154,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to insert equation number: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -171,7 +171,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         catch (Exception ex)
         {
             MessageBox.Show($"Failed to insert equation reference: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -191,13 +191,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
             if (!bridge.NavigateEquation(forward: false))
             {
                 MessageBox.Show("No equations found in the active document.",
-                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Navigation failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -211,13 +211,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
             if (!bridge.NavigateEquation(forward: true))
             {
                 MessageBox.Show("No equations found in the active document.",
-                    "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Navigation failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -236,12 +236,12 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         {
             int count = bridge.FormatEquations(ScanScope.WholeDocument, _options.DefaultFontFamily, _options.DefaultFontSizePt);
             MessageBox.Show($"Formatted {count} equation(s) with {_options.DefaultFontFamily} ({_options.DefaultFontSizePt} pt).",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Format Equations failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         catch (Exception ex)
         {
             MessageBox.Show($"Scan & Convert failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -278,12 +278,12 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
 
             int count = bridge.ExportEquations(folderDialog.SelectedPath, "svg");
             MessageBox.Show($"Exported {count} equation(s) to {folderDialog.SelectedPath}.",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Export Equations failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -296,13 +296,13 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         {
             if (!bridge.ToggleTex(out string statusMessage))
             {
-                MessageBox.Show(statusMessage, "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(statusMessage, "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Toggle TeX failed: {ex.Message}",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -316,7 +316,7 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         if (!bridge.HasActiveDocument)
         {
             MessageBox.Show("Please open a Word document first.",
-                "OpenMathTool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return false;
         }
 

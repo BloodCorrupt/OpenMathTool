@@ -29,7 +29,7 @@ public sealed class ScanConvertForm : Form
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
-        Text = "OpenMathTool — Scan & Convert";
+        Text = "Open Math Tool — Scan & Convert";
         ClientSize = new Size(460, 360);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;

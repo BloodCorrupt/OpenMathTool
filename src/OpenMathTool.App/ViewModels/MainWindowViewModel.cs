@@ -646,6 +646,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 break;
             }
             case "nroot":
+            case "nthroot":
             {
                 var r = new RadicalNode(true);
                 row.InsertAt(idx, r);

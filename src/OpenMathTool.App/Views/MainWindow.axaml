@@ -5,7 +5,8 @@
         xmlns:ctrl="using:OpenMathTool.App.Controls"
         x:Class="OpenMathTool.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="OpenMathTool — Equation Studio"
+        Title="Open Math Tool — Equation Studio"
+        Icon="/Assets/openmathtool.ico"
         Width="1060"
         Height="640"
         MinWidth="760"
@@ -24,12 +25,9 @@
       <Grid ColumnDefinitions="Auto,*,Auto">
         <!-- Brand + Document Pill -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <Border Background="#1E3A8A" CornerRadius="8" Width="32" Height="32">
-            <TextBlock Text="Σ" Foreground="#FFFFFF" FontWeight="Bold" FontSize="18"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Border>
+          <Image Source="/Assets/openmathtool.ico" Width="32" Height="32" VerticalAlignment="Center" />
           <StackPanel VerticalAlignment="Center" Spacing="-1">
-            <TextBlock Text="OpenMathTool" FontWeight="Bold" FontSize="14.5" />
+            <TextBlock Text="Open Math Tool" FontWeight="Bold" FontSize="14.5" />
             <TextBlock Text="EQUATION STUDIO" FontSize="9.5" LetterSpacing="1.2"
                        Foreground="{DynamicResource StudioMutedText}" />
           </StackPanel>
@@ -194,7 +192,7 @@
             <MenuItem Header="_Keyboard shortcuts" Click="OnHelpShortcutsClick" />
             <MenuItem Header="_Pasting into Word" Click="OnHelpWordClick" />
             <Separator />
-            <MenuItem Header="_About OpenMathTool" Click="OnHelpAboutClick" />
+            <MenuItem Header="_About Open Math Tool" Click="OnHelpAboutClick" />
           </MenuItem>
         </Menu>
 

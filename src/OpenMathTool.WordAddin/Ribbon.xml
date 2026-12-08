@@ -2,28 +2,28 @@
 <customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnRibbonLoad">
   <ribbon>
     <tabs>
-      <tab id="OpenMathToolTab" label="OpenMathTool">
+      <tab id="OpenMathToolTab" label="Open Math Tool">
         <group id="InsertEquationsGroup" label="Insert Equations">
           <button id="InsertInlineBtn"
                   label="Inline"
                   size="large"
                   getImage="GetRibbonImage"
                   screentip="Insert Inline Equation"
-                  supertip="Launch OpenMathTool to create and insert an inline equation at the cursor."
+                  supertip="Launch Open Math Tool to create and insert an inline equation at the cursor."
                   onAction="OnInsertInline" />
           <button id="InsertDisplayBtn"
                   label="Display"
                   size="large"
                   getImage="GetRibbonImage"
                   screentip="Insert Display Equation"
-                  supertip="Launch OpenMathTool to create and insert a centered display equation."
+                  supertip="Launch Open Math Tool to create and insert a centered display equation."
                   onAction="OnInsertDisplay" />
           <button id="InsertRightNumBtn"
                   label="Right-numbered"
                   size="large"
                   getImage="GetRibbonImage"
                   screentip="Insert Right-Numbered Equation"
-                  supertip="Launch OpenMathTool to insert a centered equation with a right-aligned equation number."
+                  supertip="Launch Open Math Tool to insert a centered equation with a right-aligned equation number."
                   onAction="OnInsertRightNumbered" />
         </group>
 
