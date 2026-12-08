@@ -12,6 +12,7 @@ namespace OpenMathTool.App.Services;
 public static class EquationBitmapRenderer
 {
     public sealed record RenderedPng(byte[] PngBytes, double WidthPt, double HeightPt);
+    public sealed record RenderedEmf(byte[] EmfBytes, double WidthPt, double HeightPt);
 
     private sealed record LayoutBox(
         double Width,
@@ -22,9 +23,10 @@ public static class EquationBitmapRenderer
         public double Height => Ascent + Descent;
     }
 
-    public static RenderedPng Render(MathNode node, double baseFontPt = 12.0)
+    private const double OuterPadPt = 3.0;
+
+    private static (LayoutBox Box, double WidthPt, double HeightPt) MeasureRoot(MathNode node, double baseFontPt)
     {
-        const float dpiScale = 3.0f; // 3x supersampling (288 DPI equivalent) for sharp Word display
         using var measureBmp = new Bitmap(1, 1);
         measureBmp.SetResolution(96f, 96f);
         using var measureG = Graphics.FromImage(measureBmp);
@@ -32,9 +34,15 @@ public static class EquationBitmapRenderer
         measureG.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
         var box = Measure(measureG, node, baseFontPt);
-        double padPt = 1.5;
-        double widthPt = Math.Max(10.0, box.Width + padPt * 2);
-        double heightPt = Math.Max(12.0, box.Height + padPt * 2);
+        double widthPt = Math.Max(10.0, box.Width + OuterPadPt * 2);
+        double heightPt = Math.Max(12.0, box.Height + OuterPadPt * 2);
+        return (box, widthPt, heightPt);
+    }
+
+    public static RenderedPng Render(MathNode node, double baseFontPt = 12.0)
+    {
+        const float dpiScale = 4.0f; // 4x supersampling (384 DPI equivalent) for sharp Word display
+        var (box, widthPt, heightPt) = MeasureRoot(node, baseFontPt);
 
         int pxW = Math.Max(16, (int)Math.Ceiling(widthPt * (96.0 / 72.0) * dpiScale));
         int pxH = Math.Max(16, (int)Math.Ceiling(heightPt * (96.0 / 72.0) * dpiScale));
@@ -48,11 +56,43 @@ public static class EquationBitmapRenderer
         g.Clear(Color.Transparent);
         g.ScaleTransform(dpiScale, dpiScale);
 
-        box.Draw(g, (float)padPt, (float)(padPt + box.Ascent));
+        box.Draw(g, (float)OuterPadPt, (float)(OuterPadPt + box.Ascent));
 
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
         return new RenderedPng(ms.ToArray(), widthPt, heightPt);
+    }
+
+    public static RenderedEmf RenderEmf(MathNode node, double baseFontPt = 12.0)
+    {
+        var (box, widthPt, heightPt) = MeasureRoot(node, baseFontPt);
+
+        using var measureBmp = new Bitmap(1, 1);
+        measureBmp.SetResolution(96f, 96f);
+        using var refG = Graphics.FromImage(measureBmp);
+        using var ms = new MemoryStream();
+        IntPtr hdc = refG.GetHdc();
+        try
+        {
+            using var metafile = new Metafile(
+                ms,
+                hdc,
+                new RectangleF(0, 0, (float)widthPt, (float)heightPt),
+                MetafileFrameUnit.Point,
+                EmfType.EmfPlusDual);
+            using var g = Graphics.FromImage(metafile);
+            g.PageUnit = GraphicsUnit.Point;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            box.Draw(g, (float)OuterPadPt, (float)(OuterPadPt + box.Ascent));
+        }
+        finally
+        {
+            refG.ReleaseHdc(hdc);
+        }
+
+        return new RenderedEmf(ms.ToArray(), widthPt, heightPt);
     }
 
     private static LayoutBox Measure(Graphics g, MathNode node, double fontSizePt)
@@ -475,7 +515,11 @@ public static class EquationBitmapRenderer
         float em = Math.Max(1f, ff.GetEmHeight(style));
         double asc = fontSizePt * (ff.GetCellAscent(style) / em);
         double desc = Math.Max(fontSizePt * 0.2, fontSizePt * (ff.GetCellDescent(style) / em));
-        double extraPad = (text.Any(c => c is >= '\u0980' and <= '\u09FF') || text.EndsWith(' ')) ? 2.5 : 0.3;
+        double extraPad = (text.Any(c => c is >= '\u0980' and <= '\u09FF') || text.EndsWith(' '))
+            ? 2.5
+            : (style & FontStyle.Italic) != 0
+                ? fontSizePt * 0.14
+                : 0.3;
         return new LayoutBox(Math.Max(2.0, size.Width + extraPad), asc, desc, (gr, x, baseline) =>
         {
             using var drawFont = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);

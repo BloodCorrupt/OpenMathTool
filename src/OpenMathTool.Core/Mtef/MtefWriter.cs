@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace OpenMathTool.Core.Mtef;
@@ -39,10 +40,11 @@ public sealed class MtefWriter
             return mtefBytes;
 
         byte[] result = new byte[EqnOleFileHeader.ByteSize + mtefBytes.Length];
+        ushort defaultCf = OperatingSystem.IsWindows() ? (ushort)RegisterClipboardFormatW("MathType EF") : (ushort)0;
         var hdr = stream.OleHeader ?? new EqnOleFileHeader(
             EqnOleFileHeader.ByteSize,
             EqnOleFileHeader.DefaultVersion,
-            ClipboardFormat: 0,
+            ClipboardFormat: defaultCf,
             MtefLength: (uint)mtefBytes.Length);
 
         var span = result.AsSpan();
@@ -321,4 +323,7 @@ public sealed class MtefWriter
             WriteUInt16(stop.Position);
         }
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterClipboardFormatW(string lpszFormat);
 }

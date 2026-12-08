@@ -27,7 +27,8 @@ public class MtefTests
         var parsedStream = MtefReader.Read(bytes);
         Assert.NotNull(parsedStream.OleHeader);
         Assert.Equal(5, parsedStream.Header.Version);
-        Assert.Equal("DSMT4", parsedStream.Header.ApplicationKey);
+        Assert.Equal("DSMT7", parsedStream.Header.ApplicationKey);
+        Assert.Contains(parsedStream.Records, r => r is MtefSimpleRecord { RecordType: MtefRecordType.Full });
 
         var roundTripped = MtefConverter.FromMtef(parsedStream);
         Assert.Equal(ast, roundTripped);
@@ -104,6 +105,36 @@ public class MtefTests
 
         var extracted = MtefConverter.FromBytes(oleFile);
         Assert.Equal(ast, extracted);
+    }
+
+    [Fact]
+    public void OleCompoundFileWriter_WritesMathTypeStreamsAndCompObj()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var ast = MathNode.Fraction(MathNode.Id("a"), MathNode.Id("b"));
+        byte[] eqNative = MtefConverter.ToBytes(ast, includeOleHeader: true);
+        byte[] oleBytes = OleCompoundFileWriter.CreateMathTypeOleBytes(eqNative);
+
+        Assert.True(OleCompoundFileReader.IsOleCompoundFile(oleBytes));
+        Assert.Equal(ast, MtefConverter.FromBytes(oleBytes));
+
+        byte[]? compObj = OleCompoundFileReader.TryExtractStream(oleBytes, "\x01CompObj");
+        Assert.NotNull(compObj);
+        string compObjAscii = Encoding.ASCII.GetString(compObj);
+        Assert.Contains("MathType 7.0 Equation", compObjAscii);
+        Assert.Contains("MathType EF", compObjAscii);
+        Assert.Contains("Equation.DSMT4", compObjAscii);
+
+        byte[]? oleStream = OleCompoundFileReader.TryExtractStream(oleBytes, "\x01Ole");
+        Assert.NotNull(oleStream);
+        Assert.True(oleStream.Length >= 8);
+        Assert.Equal(0x08, oleStream[4]);
+
+        byte[]? objInfo = OleCompoundFileReader.TryExtractStream(oleBytes, "\x03ObjInfo");
+        Assert.NotNull(objInfo);
+        Assert.Equal([0x00, 0x00, 0x03, 0x00, 0x01, 0x00], objInfo);
     }
 
     internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)

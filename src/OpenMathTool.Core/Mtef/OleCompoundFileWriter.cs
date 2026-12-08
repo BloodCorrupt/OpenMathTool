@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Runtime.Versioning;
+using System.Text;
 
 namespace OpenMathTool.Core.Mtef;
 
@@ -30,37 +33,24 @@ public static class OleCompoundFileWriter
             try
             {
                 Marshal.ThrowExceptionForHR(WriteClassStg(stg, ref clsid));
-                Marshal.ThrowExceptionForHR(WriteFmtUserTypeStg(stg, 0, "MathType 7.0 Equation"));
 
-                // Write standard \x01Ole stream (20 bytes)
-                Marshal.ThrowExceptionForHR(stg.CreateStream("\x01Ole", StgmCreate | StgmReadWrite | StgmShareExclusive, 0, 0, out var oleStream));
-                try
-                {
-                    byte[] oleHeader = [
-                        0x01, 0x00, 0x00, 0x02,
-                        0x00, 0x00, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00
-                    ];
-                    oleStream.Write(oleHeader, oleHeader.Length, IntPtr.Zero);
-                    oleStream.Commit(0);
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(oleStream);
-                }
+                // Write \x01CompObj directly (WriteFmtUserTypeStg in a 64-bit process misses 32-bit HKCR\CLSID\{0002CE03-...}\ProgID)
+                WriteStreamBytes(stg, "\x01CompObj", BuildCompObjBytes(clsid, "MathType 7.0 Equation", "MathType EF", "Equation.DSMT4"));
 
-                Marshal.ThrowExceptionForHR(stg.CreateStream("Equation Native", StgmCreate | StgmReadWrite | StgmShareExclusive, 0, 0, out var stream));
-                try
-                {
-                    stream.Write(equationNativeBytes, equationNativeBytes.Length, IntPtr.Zero);
-                    stream.Commit(0);
-                }
-                finally
-                {
-                    Marshal.ReleaseComObject(stream);
-                }
+                // Write \x01Ole stream (20 bytes, flags = 0x08 matching MathType 7.0)
+                WriteStreamBytes(stg, "\x01Ole", [
+                    0x01, 0x00, 0x00, 0x02,
+                    0x08, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00
+                ]);
+
+                // Write \x03ObjInfo stream (6 bytes matching MathType 7.0)
+                WriteStreamBytes(stg, "\x03ObjInfo", [0x00, 0x00, 0x03, 0x00, 0x01, 0x00]);
+
+                // Write Equation Native stream
+                WriteStreamBytes(stg, "Equation Native", equationNativeBytes);
 
                 stg.Commit(0);
             }
@@ -82,14 +72,64 @@ public static class OleCompoundFileWriter
         }
     }
 
+    [SupportedOSPlatform("windows")]
+    private static void WriteStreamBytes(IStorage stg, string name, byte[] data)
+    {
+        Marshal.ThrowExceptionForHR(stg.CreateStream(name, StgmCreate | StgmReadWrite | StgmShareExclusive, 0, 0, out var stream));
+        try
+        {
+            stream.Write(data, data.Length, IntPtr.Zero);
+            stream.Commit(0);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(stream);
+        }
+    }
+
+    private static byte[] BuildCompObjBytes(Guid clsid, string userType, string clipboardFormat, string progId)
+    {
+        using var ms = new MemoryStream();
+
+        void WriteUInt32(uint val)
+        {
+            Span<byte> u32 = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(u32, val);
+            ms.Write(u32);
+        }
+
+        void WriteAnsiZ(string s)
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(s + "\0");
+            WriteUInt32((uint)bytes.Length);
+            ms.Write(bytes);
+        }
+
+        // CompObjHeader (28 bytes)
+        WriteUInt32(0xFFFE0001);
+        WriteUInt32(0x00000A03);
+        WriteUInt32(0xFFFFFFFF);
+        ms.Write(clsid.ToByteArray());
+
+        // ANSI UserType, ClipboardFormat, ProgId
+        WriteAnsiZ(userType);
+        WriteAnsiZ(clipboardFormat);
+        WriteAnsiZ(progId);
+
+        // Unicode marker + empty Unicode overrides (0 = use ANSI)
+        WriteUInt32(0x71B239F4);
+        WriteUInt32(0);
+        WriteUInt32(0);
+        WriteUInt32(0);
+
+        return ms.ToArray();
+    }
+
     [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
     private static extern int StgCreateDocfile(string pwcsName, uint grfMode, uint reserved, out IStorage ppstgOpen);
 
     [DllImport("ole32.dll")]
     private static extern int WriteClassStg(IStorage pStg, ref Guid rclsid);
-
-    [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
-    private static extern int WriteFmtUserTypeStg(IStorage pStg, ushort cf, string lpszUserType);
 
     [ComImport]
     [Guid("0000000b-0000-0000-C000-000000000046")]

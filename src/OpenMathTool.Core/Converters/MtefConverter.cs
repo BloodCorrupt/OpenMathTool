@@ -76,17 +76,18 @@ public static class MtefConverter
         var header = new MtefHeader(
             Version: 5,
             Platform: 1,       // Windows
-            Product: 1,        // MathType
+            Product: 0,        // MathType
             ProductVersion: 7,
-            ProductSubVersion: 0,
-            ApplicationKey: "DSMT4",
+            ProductSubVersion: 8,
+            ApplicationKey: "DSMT7",
             EquationOptions: 0);
 
         var records = new List<MtefRecord>
         {
+            new MtefEncodingDefRecord("MTCode"),
             new MtefFontDefRecord(0, "Times New Roman"),
             new MtefFontDefRecord(1, "Symbol"),
-            new MtefEncodingDefRecord("MTCode"),
+            new MtefSimpleRecord(MtefRecordType.Full),
             ToLineRecord(node)
         };
 
