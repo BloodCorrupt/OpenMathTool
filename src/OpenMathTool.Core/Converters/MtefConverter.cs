@@ -71,6 +71,10 @@ public static class MtefConverter
         return ConvertRecordList(stream.Records);
     }
 
+    // Standard MathType 7.0 EQN_PREFS payload (8 sizes, 33 spaces, 12 styles -> fonts 1..4)
+    private static readonly byte[] DefaultEqnPrefsPayload = Convert.FromHexString(
+        "08212F458F442F4150F4100F475F4150F21F1E4150F4150F4100F445F425F48F425F4100F4100F435F4100F48F45F42A5F48F48F4100F4100F40F48F417F48F4100F412A5F445F45F45F45F45F410F0C0100010001020202020002000101010001000300040000");
+
     public static MtefStream ToMtef(MathNode node)
     {
         var header = new MtefHeader(
@@ -84,9 +88,15 @@ public static class MtefConverter
 
         var records = new List<MtefRecord>
         {
-            new MtefEncodingDefRecord("MTCode"),
-            new MtefFontDefRecord(0, "Times New Roman"),
-            new MtefFontDefRecord(1, "Symbol"),
+            new MtefEncodingDefRecord("WinAllBasicCodePages"),
+            new MtefFontDefRecord(5, "Times New Roman"),
+            new MtefFontDefRecord(3, "Symbol"),
+            new MtefFontDefRecord(5, "Courier New"),
+            new MtefFontDefRecord(4, "MT Extra"),
+            new MtefFontStyleDefRecord(3, 0),
+            new MtefColorDefRecord(0, [0, 0, 0], null),
+            new MtefColorRecord(1),
+            new MtefRawRecord((byte)MtefRecordType.EqnPrefs, DefaultEqnPrefsPayload),
             new MtefSimpleRecord(MtefRecordType.Full),
             ToLineRecord(node)
         };
@@ -283,8 +293,8 @@ public static class MtefConverter
 
         var align = mat.HorizontalJust switch
         {
-            1 => MatrixAlignment.Left,
-            3 => MatrixAlignment.Right,
+            0 => MatrixAlignment.Left,
+            2 => MatrixAlignment.Right,
             _ => MatrixAlignment.Center
         };
         return new MathMatrixNode(rows, align);
@@ -396,7 +406,15 @@ public static class MtefConverter
                     "\u2308" => TmplCeiling,
                     _ => TmplParen
                 };
-                target.Add(new MtefTmplRecord(0, 0, 0, fenceSel, 0, 0, [ToLineRecord(fence.Content)]));
+                ushort fenceVar = (ushort)(
+                    (!string.IsNullOrEmpty(fence.OpenDelimiter) ? 0x0001 : 0) |
+                    (!string.IsNullOrEmpty(fence.CloseDelimiter) ? 0x0002 : 0));
+                var fenceSlots = new List<MtefRecord> { ToLineRecord(fence.Content) };
+                if (!string.IsNullOrEmpty(fence.OpenDelimiter))
+                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfSymbol, fence.OpenDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
+                if (!string.IsNullOrEmpty(fence.CloseDelimiter))
+                    fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfSymbol, fence.CloseDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
+                target.Add(new MtefTmplRecord(0, 0, 0, fenceSel, fenceVar, 0, fenceSlots));
                 break;
 
             case MathMatrixNode mat:
@@ -404,9 +422,9 @@ public static class MtefConverter
                 byte cols = (byte)mat.ColumnCount;
                 byte hjust = mat.Alignment switch
                 {
-                    MatrixAlignment.Left => 1,
-                    MatrixAlignment.Right => 3,
-                    _ => 2
+                    MatrixAlignment.Left => 0,
+                    MatrixAlignment.Right => 2,
+                    _ => 1
                 };
                 var cells = new List<MtefRecord>(rows * cols);
                 foreach (var r in mat.Rows)
@@ -415,9 +433,9 @@ public static class MtefConverter
 
                 target.Add(new MtefMatrixRecord(
                     0, 0, 0,
-                    VerticalAlign: 0,
+                    VerticalAlign: 1,
                     HorizontalJust: hjust,
-                    VerticalJust: 2,
+                    VerticalJust: 1,
                     Rows: rows,
                     Columns: cols,
                     RowPartitions: new byte[(rows + 4) / 4],

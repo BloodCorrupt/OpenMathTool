@@ -302,11 +302,19 @@ public sealed class MtefWriter
                 break;
 
             case MtefRawRecord raw:
-                WriteByte(raw.Tag);
-                if (raw.Tag >= 100)
+                if (raw.Tag == (byte)MtefRecordType.EqnPrefs)
                 {
-                    WriteMtUint((ushort)raw.Payload.Length);
+                    WriteTag(MtefRecordType.EqnPrefs, raw.Options, true);
                     _ms.Write(raw.Payload);
+                }
+                else
+                {
+                    WriteByte(raw.Tag);
+                    if (raw.Tag >= 100)
+                    {
+                        WriteMtUint((ushort)raw.Payload.Length);
+                        _ms.Write(raw.Payload);
+                    }
                 }
                 break;
         }

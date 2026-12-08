@@ -28,6 +28,7 @@ public class MtefTests
         Assert.NotNull(parsedStream.OleHeader);
         Assert.Equal(5, parsedStream.Header.Version);
         Assert.Equal("DSMT7", parsedStream.Header.ApplicationKey);
+        Assert.Contains(parsedStream.Records, r => r is MtefRawRecord { Tag: (byte)MtefRecordType.EqnPrefs });
         Assert.Contains(parsedStream.Records, r => r is MtefSimpleRecord { RecordType: MtefRecordType.Full });
 
         var roundTripped = MtefConverter.FromMtef(parsedStream);
@@ -87,6 +88,11 @@ public class MtefTests
                 "[", "]"));
 
         byte[] mtefBytes = MtefConverter.ToBytes(ast);
+        var mtefStream = MtefReader.Read(mtefBytes);
+        var line = Assert.IsType<MtefLineRecord>(mtefStream.Records.OfType<MtefLineRecord>().Single());
+        var fenceTmpl = Assert.Single(line.Children.OfType<MtefTmplRecord>(), t => t.Selector == 3);
+        Assert.Equal((ushort)0x0003, fenceTmpl.Variation);
+
         var fromMtef = MtefConverter.FromBytes(mtefBytes);
         string omml = OmmlConverter.ToOmml(fromMtef);
         var fromOmml = OmmlConverter.FromOmml(omml);
@@ -134,7 +140,7 @@ public class MtefTests
 
         byte[]? objInfo = OleCompoundFileReader.TryExtractStream(oleBytes, "\u0003ObjInfo");
         Assert.NotNull(objInfo);
-        Assert.Equal([0x00, 0x00, 0x03, 0x00, 0x01, 0x00], objInfo);
+        Assert.Equal([0x00, 0x00, 0x03, 0x00, 0x04, 0x00], objInfo);
     }
 
     internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)

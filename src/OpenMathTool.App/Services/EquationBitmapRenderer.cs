@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using OpenMathTool.Core.Ast;
 
 namespace OpenMathTool.App.Services;
@@ -13,6 +14,19 @@ public static class EquationBitmapRenderer
 {
     public sealed record RenderedPng(byte[] PngBytes, double WidthPt, double HeightPt);
     public sealed record RenderedEmf(byte[] EmfBytes, double WidthPt, double HeightPt);
+    public sealed record RenderedWmf(byte[] WmfBytes, double WidthPt, double HeightPt);
+
+    [DllImport("gdiplus.dll")]
+    private static extern int GdipEmfToWmfBits(
+        IntPtr hemf,
+        uint cbData16,
+        byte[]? pData16,
+        int iMapMode,
+        int eFlags);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteEnhMetaFile(IntPtr hemf);
 
     private sealed record LayoutBox(
         double Width,
@@ -23,9 +37,12 @@ public static class EquationBitmapRenderer
         public double Height => Ascent + Descent;
     }
 
-    private const double OuterPadPt = 3.0;
+    private const double OuterPadPt = 2.5;
 
-    private static (LayoutBox Box, double WidthPt, double HeightPt) MeasureRoot(MathNode node, double baseFontPt)
+    private static (LayoutBox Box, double WidthPt, double HeightPt) MeasureRoot(
+        MathNode node,
+        double baseFontPt,
+        bool useVectorTextOutlines = false)
     {
         using var measureBmp = new Bitmap(1, 1);
         measureBmp.SetResolution(96f, 96f);
@@ -33,7 +50,7 @@ public static class EquationBitmapRenderer
         measureG.PageUnit = GraphicsUnit.Point;
         measureG.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-        var box = Measure(measureG, node, baseFontPt);
+        var box = Measure(measureG, node, baseFontPt, useVectorTextOutlines);
         double widthPt = Math.Max(10.0, box.Width + OuterPadPt * 2);
         double heightPt = Math.Max(12.0, box.Height + OuterPadPt * 2);
         return (box, widthPt, heightPt);
@@ -41,7 +58,7 @@ public static class EquationBitmapRenderer
 
     public static RenderedPng Render(MathNode node, double baseFontPt = 12.0)
     {
-        const float dpiScale = 4.0f; // 4x supersampling (384 DPI equivalent) for sharp Word display
+        const float dpiScale = 6.0f; // 6x supersampling (576 DPI equivalent) for ultra-crisp Word display
         var (box, widthPt, heightPt) = MeasureRoot(node, baseFontPt);
 
         int pxW = Math.Max(16, (int)Math.Ceiling(widthPt * (96.0 / 72.0) * dpiScale));
@@ -95,7 +112,80 @@ public static class EquationBitmapRenderer
         return new RenderedEmf(ms.ToArray(), widthPt, heightPt);
     }
 
-    private static LayoutBox Measure(Graphics g, MathNode node, double fontSizePt)
+    public static RenderedWmf RenderWmf(MathNode node, double baseFontPt = 12.0)
+    {
+        const int mmAnisotropic = 8;
+        const int emfToWmfBitsFlagsIncludePlaceable = 2;
+
+        var (box, widthPt, heightPt) = MeasureRoot(node, baseFontPt, useVectorTextOutlines: true);
+
+        // Scale the intermediate EMF so GdipEmfToWmfBits quantizes WMF 16-bit coordinates
+        // at sub-point (~1/16 pt) resolution instead of coarse ~1 pt integer steps.
+        int wmfScale = Math.Clamp((int)Math.Floor(16000.0 / Math.Max(widthPt, heightPt)), 1, 16);
+
+        using var measureBmp = new Bitmap(1, 1);
+        measureBmp.SetResolution(96f, 96f);
+        using var refG = Graphics.FromImage(measureBmp);
+        using var emfMs = new MemoryStream();
+        IntPtr hdc = refG.GetHdc();
+        IntPtr hemf = IntPtr.Zero;
+        try
+        {
+            using var metafile = new Metafile(
+                emfMs,
+                hdc,
+                new RectangleF(0, 0, (float)(widthPt * wmfScale), (float)(heightPt * wmfScale)),
+                MetafileFrameUnit.Point,
+                EmfType.EmfOnly);
+            using (var g = Graphics.FromImage(metafile))
+            {
+                g.PageUnit = GraphicsUnit.Point;
+                g.ScaleTransform(wmfScale, wmfScale);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                box.Draw(g, (float)OuterPadPt, (float)(OuterPadPt + box.Ascent));
+            }
+
+            hemf = metafile.GetHenhmetafile();
+            int bufSize = GdipEmfToWmfBits(hemf, 0, null, mmAnisotropic, emfToWmfBitsFlagsIncludePlaceable);
+            if (bufSize <= 0)
+                throw new InvalidOperationException("Failed to convert equation EMF to placeable WMF.");
+
+            var wmfBytes = new byte[bufSize];
+            int written = GdipEmfToWmfBits(hemf, (uint)bufSize, wmfBytes, mmAnisotropic, emfToWmfBitsFlagsIncludePlaceable);
+            if (written <= 0)
+                throw new InvalidOperationException("Failed to read WMF bits from equation EMF.");
+            if (written < bufSize)
+                Array.Resize(ref wmfBytes, written);
+
+            // Update the 22-byte Aldus Placeable Metafile header's 'inch' field (bytes 14..15)
+            // and XOR checksum (bytes 20..21) so physical size matches widthPt x heightPt.
+            if (wmfScale > 1 && wmfBytes.Length >= 22 && BitConverter.ToUInt32(wmfBytes, 0) == 0x9AC6CDD7u)
+            {
+                ushort oldInch = BitConverter.ToUInt16(wmfBytes, 14);
+                ushort newInch = (ushort)Math.Min(ushort.MaxValue, oldInch * wmfScale);
+                wmfBytes[14] = (byte)(newInch & 0xFF);
+                wmfBytes[15] = (byte)((newInch >> 8) & 0xFF);
+
+                ushort checksum = 0;
+                for (int i = 0; i < 20; i += 2)
+                    checksum ^= BitConverter.ToUInt16(wmfBytes, i);
+                wmfBytes[20] = (byte)(checksum & 0xFF);
+                wmfBytes[21] = (byte)((checksum >> 8) & 0xFF);
+            }
+
+            return new RenderedWmf(wmfBytes, widthPt, heightPt);
+        }
+        finally
+        {
+            if (hemf != IntPtr.Zero)
+                DeleteEnhMetaFile(hemf);
+            refG.ReleaseHdc(hdc);
+        }
+    }
+
+    private static LayoutBox Measure(Graphics g, MathNode node, double fontSizePt, bool useVectorTextOutlines = false)
     {
         switch (node)
         {
@@ -115,11 +205,11 @@ public static class EquationBitmapRenderer
                     if (i == 0 && child is MathOperatorNode { Text: "-" or "+" or "\u2212" } unaryOp)
                     {
                         string sym = unaryOp.Text == "-" ? "\u2212" : unaryOp.Text;
-                        boxes.Add(MeasureText(g, sym, unaryOp.FontSizePt ?? fontSizePt, unaryOp.FontFamily ?? "Cambria Math", FontStyle.Regular));
+                        boxes.Add(MeasureText(g, sym, unaryOp.FontSizePt ?? fontSizePt, unaryOp.FontFamily ?? "Cambria Math", FontStyle.Regular, useVectorTextOutlines));
                     }
                     else
                     {
-                        boxes.Add(Measure(g, child, fontSizePt));
+                        boxes.Add(Measure(g, child, fontSizePt, useVectorTextOutlines));
                     }
                 }
                 double w = boxes.Sum(b => b.Width) + gaps.Sum();
@@ -141,8 +231,8 @@ public static class EquationBitmapRenderer
             case MathFractionNode frac:
             {
                 double subPt = Math.Max(6.0, fontSizePt * 0.85);
-                var num = Measure(g, frac.Numerator, subPt);
-                var den = Measure(g, frac.Denominator, subPt);
+                var num = Measure(g, frac.Numerator, subPt, useVectorTextOutlines);
+                var den = Measure(g, frac.Denominator, subPt, useVectorTextOutlines);
                 double w = Math.Max(num.Width, den.Width) + 6.0;
                 double gap = 2.0;
                 double midOffset = fontSizePt * 0.3;
@@ -163,8 +253,8 @@ public static class EquationBitmapRenderer
 
             case MathRadicalNode rad:
             {
-                var body = Measure(g, rad.Radicand, fontSizePt);
-                var idx = rad.Index is not null ? Measure(g, rad.Index, fontSizePt * 0.6) : null;
+                var body = Measure(g, rad.Radicand, fontSizePt, useVectorTextOutlines);
+                var idx = rad.Index is not null ? Measure(g, rad.Index, fontSizePt * 0.6, useVectorTextOutlines) : null;
                 double hookW = fontSizePt * 0.7;
                 double idxW = idx is not null ? Math.Max(0, idx.Width - hookW * 0.3) : 0;
                 double w = idxW + hookW + body.Width + 3.0;
@@ -195,10 +285,10 @@ public static class EquationBitmapRenderer
 
             case MathScriptNode scr:
             {
-                var baseBox = Measure(g, scr.Base, fontSizePt);
+                var baseBox = Measure(g, scr.Base, fontSizePt, useVectorTextOutlines);
                 double subPt = Math.Max(6.0, fontSizePt * 0.65);
-                var sup = scr.Superscript is not null ? Measure(g, scr.Superscript, subPt) : null;
-                var sub = scr.Subscript is not null ? Measure(g, scr.Subscript, subPt) : null;
+                var sup = scr.Superscript is not null ? Measure(g, scr.Superscript, subPt, useVectorTextOutlines) : null;
+                var sub = scr.Subscript is not null ? Measure(g, scr.Subscript, subPt, useVectorTextOutlines) : null;
                 double scrW = Math.Max(sup?.Width ?? 0, sub?.Width ?? 0);
                 double w = baseBox.Width + scrW + 1.0;
                 double asc = Math.Max(baseBox.Ascent, sup is not null ? baseBox.Ascent * 0.42 + sup.Height * 0.85 : 0);
@@ -216,7 +306,7 @@ public static class EquationBitmapRenderer
 
             case MathFenceNode fence:
             {
-                var inner = Measure(g, fence.Content, fontSizePt);
+                var inner = Measure(g, fence.Content, fontSizePt, useVectorTextOutlines);
                 double delimW = Math.Max(fontSizePt * 0.52, Math.Min(fontSizePt * 0.78, inner.Height * 0.24));
                 double innerPad = fontSizePt * 0.20;
                 double outerPad = Math.Max(0.8, fontSizePt * 0.06);
@@ -255,11 +345,11 @@ public static class EquationBitmapRenderer
                     LargeOpKind.Intersection => "\u22C2",
                     _ => string.IsNullOrEmpty(op.OperatorSymbol) ? "\u2211" : op.OperatorSymbol
                 };
-                var symBox = MeasureText(g, sym, fontSizePt * 1.4, "Cambria Math", FontStyle.Regular);
+                var symBox = MeasureText(g, sym, fontSizePt * 1.4, "Cambria Math", FontStyle.Regular, useVectorTextOutlines);
                 double limPt = Math.Max(6.0, fontSizePt * 0.6);
-                var upBox = op.UpperLimit is not null ? Measure(g, op.UpperLimit, limPt) : null;
-                var loBox = op.LowerLimit is not null ? Measure(g, op.LowerLimit, limPt) : null;
-                var body = op.Body is not null ? Measure(g, op.Body, fontSizePt) : null;
+                var upBox = op.UpperLimit is not null ? Measure(g, op.UpperLimit, limPt, useVectorTextOutlines) : null;
+                var loBox = op.LowerLimit is not null ? Measure(g, op.LowerLimit, limPt, useVectorTextOutlines) : null;
+                var body = op.Body is not null ? Measure(g, op.Body, fontSizePt, useVectorTextOutlines) : null;
 
                 double opColW = Math.Max(symBox.Width, Math.Max(upBox?.Width ?? 0, loBox?.Width ?? 0));
                 double upH = upBox is not null ? upBox.Height + 1.0 : 0;
@@ -295,7 +385,7 @@ public static class EquationBitmapRenderer
                 {
                     for (int c = 0; c < cols; c++)
                     {
-                        var cellBox = Measure(g, mat.Rows[r][c], cellPt);
+                        var cellBox = Measure(g, mat.Rows[r][c], cellPt, useVectorTextOutlines);
                         grid[r, c] = cellBox;
                         colW[c] = Math.Max(colW[c], cellBox.Width);
                         rowAsc[r] = Math.Max(rowAsc[r], cellBox.Ascent);
@@ -345,7 +435,7 @@ public static class EquationBitmapRenderer
 
             case MathAccentNode acc:
             {
-                var baseBox = Measure(g, acc.Base, fontSizePt);
+                var baseBox = Measure(g, acc.Base, fontSizePt, useVectorTextOutlines);
                 string mark = acc.Kind switch
                 {
                     AccentKind.Hat => "\u02C6",
@@ -356,7 +446,7 @@ public static class EquationBitmapRenderer
                     AccentKind.DoubleDot => "\u00A8",
                     _ => acc.Symbol ?? "\u02C6"
                 };
-                var markBox = MeasureText(g, mark, fontSizePt * 0.7, "Cambria Math", FontStyle.Regular);
+                var markBox = MeasureText(g, mark, fontSizePt * 0.7, "Cambria Math", FontStyle.Regular, useVectorTextOutlines);
                 double asc = baseBox.Ascent + markBox.Height * 0.5;
                 return new LayoutBox(Math.Max(baseBox.Width, markBox.Width), asc, baseBox.Descent, (gr, x, baseline) =>
                 {
@@ -370,16 +460,16 @@ public static class EquationBitmapRenderer
                 var st = id.Variant is MathVariant.Bold or MathVariant.BoldItalic ? FontStyle.Bold : FontStyle.Regular;
                 if (id.Variant is MathVariant.Italic or MathVariant.BoldItalic)
                     st |= FontStyle.Italic;
-                return MeasureText(g, id.Text, id.FontSizePt ?? fontSizePt, id.FontFamily ?? "Times New Roman", st);
+                return MeasureText(g, id.Text, id.FontSizePt ?? fontSizePt, id.FontFamily ?? "Times New Roman", st, useVectorTextOutlines);
             }
 
             case MathNumberNode num:
-                return MeasureText(g, num.Text, num.FontSizePt ?? fontSizePt, num.FontFamily ?? "Times New Roman", FontStyle.Regular);
+                return MeasureText(g, num.Text, num.FontSizePt ?? fontSizePt, num.FontFamily ?? "Times New Roman", FontStyle.Regular, useVectorTextOutlines);
 
             case MathOperatorNode op:
             {
                 string opText = op.Text == "-" ? "\u2212" : op.Text;
-                return MeasureText(g, $" {opText} ", op.FontSizePt ?? fontSizePt, op.FontFamily ?? "Cambria Math", FontStyle.Regular);
+                return MeasureText(g, $" {opText} ", op.FontSizePt ?? fontSizePt, op.FontFamily ?? "Cambria Math", FontStyle.Regular, useVectorTextOutlines);
             }
 
             case MathTextNode txt:
@@ -387,7 +477,7 @@ public static class EquationBitmapRenderer
                 var st = FontStyle.Regular;
                 if (txt.IsBold) st |= FontStyle.Bold;
                 if (txt.IsItalic) st |= FontStyle.Italic;
-                return MeasureText(g, txt.Text, txt.FontSizePt ?? fontSizePt, txt.FontFamily ?? "Times New Roman", st);
+                return MeasureText(g, txt.Text, txt.FontSizePt ?? fontSizePt, txt.FontFamily ?? "Times New Roman", st, useVectorTextOutlines);
             }
 
             case MathSpaceNode:
@@ -494,7 +584,13 @@ public static class EquationBitmapRenderer
         }
     }
 
-    private static LayoutBox MeasureText(Graphics g, string text, double fontSizePt, string fontFamily, FontStyle style)
+    private static LayoutBox MeasureText(
+        Graphics g,
+        string text,
+        double fontSizePt,
+        string fontFamily,
+        FontStyle style,
+        bool useVectorTextOutlines = false)
     {
         if (string.IsNullOrEmpty(text))
             return new LayoutBox(2.0, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
@@ -527,7 +623,23 @@ public static class EquationBitmapRenderer
             {
                 FormatFlags = StringFormatFlags.MeasureTrailingSpaces
             };
-            gr.DrawString(text, drawFont, Brushes.Black, x, (float)(baseline - asc), drawFmt);
+            if (useVectorTextOutlines)
+            {
+                using var path = new GraphicsPath();
+                path.AddString(
+                    text,
+                    drawFont.FontFamily,
+                    (int)style,
+                    (float)fontSizePt,
+                    new PointF(x, (float)(baseline - asc)),
+                    drawFmt);
+                if (path.PointCount > 0)
+                    gr.FillPath(Brushes.Black, path);
+            }
+            else
+            {
+                gr.DrawString(text, drawFont, Brushes.Black, x, (float)(baseline - asc), drawFmt);
+            }
         });
     }
 }

@@ -47,7 +47,7 @@ public static class OleCompoundFileWriter
                 ]);
 
                 // Write \u0003ObjInfo stream (6 bytes matching MathType 7.0)
-                WriteStreamBytes(stg, "\u0003ObjInfo", [0x00, 0x00, 0x03, 0x00, 0x01, 0x00]);
+                WriteStreamBytes(stg, "\u0003ObjInfo", [0x00, 0x00, 0x03, 0x00, 0x04, 0x00]);
 
                 // Write Equation Native stream
                 WriteStreamBytes(stg, "Equation Native", equationNativeBytes);
