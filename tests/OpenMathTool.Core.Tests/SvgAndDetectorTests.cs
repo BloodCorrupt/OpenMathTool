@@ -3,11 +3,13 @@ using System.Text;
 using OpenMathTool.Core.Ast;
 using OpenMathTool.Core.Converters;
 using OpenMathTool.Core.Detection;
+using OpenMathTool.Core.Mtef;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace OpenMathTool.Core.Tests;
 
-public class SvgAndDetectorTests
+public class SvgAndDetectorTests(ITestOutputHelper output)
 {
     [Fact]
     public void SvgMathConverter_EmbedAndExtract_RoundTrip()
@@ -83,6 +85,54 @@ public class SvgAndDetectorTests
         Assert.True(EquationDetector.IsMathTypeOleProgId("Equation.DSMT4"));
         Assert.True(EquationDetector.IsMathTypeOleProgId("Equation.3"));
         Assert.False(EquationDetector.IsMathTypeOleProgId("Excel.Sheet.12"));
+    }
+
+    [Fact]
+    public void RealMathTypeDocx_DetectsAndParsesEquation()
+    {
+        string? dir = AppContext.BaseDirectory;
+        string? docxPath = null;
+        while (dir is not null)
+        {
+            string candidate = Path.Combine(dir, "mathtype test.docx");
+            if (File.Exists(candidate))
+            {
+                docxPath = candidate;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        if (docxPath is null)
+            return;
+
+        var detected = EquationDetector.ScanDocx(docxPath);
+        output.WriteLine($"Detected count: {detected.Count}");
+        foreach (var eq in detected)
+        {
+            output.WriteLine($"Kind={eq.Kind}, Location={eq.Location}");
+            output.WriteLine($"AST={eq.Ast}");
+            output.WriteLine($"LaTeX={LatexConverter.ToLatex(eq.Ast)}");
+            output.WriteLine($"OMML={OmmlConverter.ToOmml(eq.Ast)}");
+            if (eq.RawBytes is not null)
+            {
+                var stream = MtefReader.Read(eq.RawBytes);
+                output.WriteLine($"MTEF v{stream.Header.Version}, appKey={stream.Header.ApplicationKey}, records={stream.Records.Count}");
+                foreach (var r in stream.Records)
+                    output.WriteLine($"  Rec: {r}");
+            }
+        }
+
+        Assert.Single(detected);
+        var firstEq = detected[0];
+        Assert.Equal(DetectedEquationKind.MathTypeOle, firstEq.Kind);
+        Assert.Equal("word/embeddings/oleObject1.bin", firstEq.Location);
+        Assert.Equal(@"det\left( \begin{matrix}a & b \\ c & d\end{matrix} \right)=ad-bc", LatexConverter.ToLatex(firstEq.Ast));
+
+        // Verify all round-trips on the real MathType equation
+        Assert.Equal(firstEq.Ast, OmmlConverter.FromOmml(OmmlConverter.ToOmml(firstEq.Ast)));
+        Assert.Equal(firstEq.Ast, MathMlConverter.FromMathMl(MathMlConverter.ToMathMl(firstEq.Ast)));
+        Assert.Equal(firstEq.Ast, SvgMathConverter.FromSvg(SvgMathConverter.ToSvg(firstEq.Ast)));
+        Assert.Equal(firstEq.Ast, MtefConverter.FromBytes(MtefConverter.ToBytes(firstEq.Ast)));
     }
 
     private static void WriteZipText(ZipArchive zip, string path, string content)

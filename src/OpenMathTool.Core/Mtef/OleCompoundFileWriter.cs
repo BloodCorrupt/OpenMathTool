@@ -34,11 +34,11 @@ public static class OleCompoundFileWriter
             {
                 Marshal.ThrowExceptionForHR(WriteClassStg(stg, ref clsid));
 
-                // Write \x01CompObj directly (WriteFmtUserTypeStg in a 64-bit process misses 32-bit HKCR\CLSID\{0002CE03-...}\ProgID)
-                WriteStreamBytes(stg, "\x01CompObj", BuildCompObjBytes(clsid, "MathType 7.0 Equation", "MathType EF", "Equation.DSMT4"));
+                // Write \u0001CompObj directly (WriteFmtUserTypeStg in a 64-bit process misses 32-bit HKCR\CLSID\{0002CE03-...}\ProgID)
+                WriteStreamBytes(stg, "\u0001CompObj", BuildCompObjBytes(clsid, "MathType 7.0 Equation", "MathType EF", "Equation.DSMT4"));
 
-                // Write \x01Ole stream (20 bytes, flags = 0x08 matching MathType 7.0)
-                WriteStreamBytes(stg, "\x01Ole", [
+                // Write \u0001Ole stream (20 bytes, flags = 0x08 matching MathType 7.0)
+                WriteStreamBytes(stg, "\u0001Ole", [
                     0x01, 0x00, 0x00, 0x02,
                     0x08, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x00, 0x00,
@@ -46,8 +46,8 @@ public static class OleCompoundFileWriter
                     0x00, 0x00, 0x00, 0x00
                 ]);
 
-                // Write \x03ObjInfo stream (6 bytes matching MathType 7.0)
-                WriteStreamBytes(stg, "\x03ObjInfo", [0x00, 0x00, 0x03, 0x00, 0x01, 0x00]);
+                // Write \u0003ObjInfo stream (6 bytes matching MathType 7.0)
+                WriteStreamBytes(stg, "\u0003ObjInfo", [0x00, 0x00, 0x03, 0x00, 0x01, 0x00]);
 
                 // Write Equation Native stream
                 WriteStreamBytes(stg, "Equation Native", equationNativeBytes);

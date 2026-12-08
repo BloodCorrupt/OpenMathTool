@@ -120,19 +120,19 @@ public class MtefTests
         Assert.True(OleCompoundFileReader.IsOleCompoundFile(oleBytes));
         Assert.Equal(ast, MtefConverter.FromBytes(oleBytes));
 
-        byte[]? compObj = OleCompoundFileReader.TryExtractStream(oleBytes, "\x01CompObj");
+        byte[]? compObj = OleCompoundFileReader.TryExtractStream(oleBytes, "\u0001CompObj");
         Assert.NotNull(compObj);
         string compObjAscii = Encoding.ASCII.GetString(compObj);
         Assert.Contains("MathType 7.0 Equation", compObjAscii);
         Assert.Contains("MathType EF", compObjAscii);
         Assert.Contains("Equation.DSMT4", compObjAscii);
 
-        byte[]? oleStream = OleCompoundFileReader.TryExtractStream(oleBytes, "\x01Ole");
+        byte[]? oleStream = OleCompoundFileReader.TryExtractStream(oleBytes, "\u0001Ole");
         Assert.NotNull(oleStream);
         Assert.True(oleStream.Length >= 8);
         Assert.Equal(0x08, oleStream[4]);
 
-        byte[]? objInfo = OleCompoundFileReader.TryExtractStream(oleBytes, "\x03ObjInfo");
+        byte[]? objInfo = OleCompoundFileReader.TryExtractStream(oleBytes, "\u0003ObjInfo");
         Assert.NotNull(objInfo);
         Assert.Equal([0x00, 0x00, 0x03, 0x00, 0x01, 0x00], objInfo);
     }
