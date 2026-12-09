@@ -4,18 +4,28 @@ Option Explicit
 #If VBA7 Then
 Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
 Private Declare PtrSafe Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpDefaultChar As LongPtr, ByVal lpUsedDefaultChar As LongPtr) As Long
+Private Declare PtrSafe Function OpenProcess Lib "kernel32" (ByVal dwDesiredAccess As Long, ByVal bInheritHandle As Long, ByVal dwProcessId As Long) As LongPtr
+Private Declare PtrSafe Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As LongPtr, ByVal dwMilliseconds As Long) As Long
+Private Declare PtrSafe Function CloseHandle Lib "kernel32" (ByVal hObject As LongPtr) As Long
+Private Declare PtrSafe Sub SleepMs Lib "kernel32" Alias "Sleep" (ByVal dwMilliseconds As Long)
 Private Declare PtrSafe Function RegOpenKeyExA Lib "advapi32.dll" (ByVal hKey As LongPtr, ByVal lpSubKey As String, ByVal ulOptions As Long, ByVal samDesired As Long, ByRef phkResult As LongPtr) As Long
 Private Declare PtrSafe Function RegQueryValueExA Lib "advapi32.dll" (ByVal hKey As LongPtr, ByVal lpValueName As String, ByVal lpReserved As LongPtr, ByRef lpType As Long, ByVal lpData As String, ByRef lpcbData As Long) As Long
 Private Declare PtrSafe Function RegCloseKey Lib "advapi32.dll" (ByVal hKey As LongPtr) As Long
 #Else
 Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long) As Long
 Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpDefaultChar As Long, ByVal lpUsedDefaultChar As Long) As Long
+Private Declare Function OpenProcess Lib "kernel32" (ByVal dwDesiredAccess As Long, ByVal bInheritHandle As Long, ByVal dwProcessId As Long) As Long
+Private Declare Function WaitForSingleObject Lib "kernel32" (ByVal hHandle As Long, ByVal dwMilliseconds As Long) As Long
+Private Declare Function CloseHandle Lib "kernel32" (ByVal hObject As Long) As Long
+Private Declare Sub SleepMs Lib "kernel32" Alias "Sleep" (ByVal dwMilliseconds As Long)
 Private Declare Function RegOpenKeyExA Lib "advapi32.dll" (ByVal hKey As Long, ByVal lpSubKey As String, ByVal ulOptions As Long, ByVal samDesired As Long, ByRef phkResult As Long) As Long
 Private Declare Function RegQueryValueExA Lib "advapi32.dll" (ByVal hKey As Long, ByVal lpValueName As String, ByVal lpReserved As Long, ByRef lpType As Long, ByVal lpData As String, ByRef lpcbData As Long) As Long
 Private Declare Function RegCloseKey Lib "advapi32.dll" (ByVal hKey As Long) As Long
 #End If
 
 Private Const CP_UTF8 As Long = 65001
+Private Const SYNCHRONIZE As Long = &H100000
+Private Const WAIT_OBJECT_0 As Long = 0
 Private Const HKEY_CLASSES_ROOT As Long = &H80000000
 Private Const HKEY_CURRENT_USER As Long = &H80000001
 Private Const KEY_READ As Long = &H20019
@@ -171,9 +181,31 @@ End Sub
 
 Public Sub WriteUtf8Text(ByVal path As String, ByVal content As String)
     DeleteIfExists path
+
     Dim fNum As Integer
-    fNum = FreeFile
-    Open path For Binary Access Write As #fNum
+    Dim attempt As Long
+    Dim opened As Boolean
+    opened = False
+
+    For attempt = 1 To 20
+        fNum = FreeFile
+        On Error Resume Next
+        Open path For Binary Access Write As #fNum
+        If Err.Number = 0 Then
+            opened = True
+            On Error GoTo 0
+            Exit For
+        End If
+        Dim errNum As Long
+        errNum = Err.Number
+        Err.Clear
+        On Error GoTo 0
+        If errNum <> 70 And errNum <> 75 And errNum <> 53 Then Exit Sub
+        SleepMs 30
+        DoEvents
+    Next attempt
+
+    If Not opened Then Exit Sub
 
     If Len(content) > 0 Then
         Dim byteCount As Long
@@ -190,10 +222,32 @@ Public Sub WriteUtf8Text(ByVal path As String, ByVal content As String)
 End Sub
 
 Public Function ReadUtf8Text(ByVal path As String) As String
-    If Not FileExistsFast(path) Then Exit Function
     Dim fNum As Integer
-    fNum = FreeFile
-    Open path For Binary Access Read As #fNum
+    Dim attempt As Long
+    Dim opened As Boolean
+    opened = False
+
+    For attempt = 1 To 20
+        If FileExistsFast(path) Then
+            fNum = FreeFile
+            On Error Resume Next
+            Open path For Binary Access Read As #fNum
+            If Err.Number = 0 Then
+                opened = True
+                On Error GoTo 0
+                Exit For
+            End If
+            Dim errNum As Long
+            errNum = Err.Number
+            Err.Clear
+            On Error GoTo 0
+            If errNum <> 70 And errNum <> 75 And errNum <> 53 Then Exit Function
+        End If
+        SleepMs 30
+        DoEvents
+    Next attempt
+
+    If Not opened Then Exit Function
 
     Dim fileLenBytes As Long
     fileLenBytes = LOF(fNum)
@@ -231,17 +285,50 @@ End Function
 
 Private Sub RunAppAndPoll(ByVal cmd As String, ByVal outFile As String, Optional ByVal windowStyle As VbAppWinStyle = vbMinimizedNoFocus, Optional ByVal timeoutSeconds As Double = 15#)
     DeleteIfExists outFile
-    Shell cmd, windowStyle
+
+    Dim pid As Double
+    pid = Shell(cmd, windowStyle)
+
+#If VBA7 Then
+    Dim hProc As LongPtr
+#Else
+    Dim hProc As Long
+#End If
+    hProc = 0
+    If pid > 0 Then
+        hProc = OpenProcess(SYNCHRONIZE, 0, CLng(pid))
+    End If
 
     Dim tStart As Double
     tStart = Timer
-    Do While Not FileExistsFast(outFile)
+
+    If hProc <> 0 Then
+        Do While WaitForSingleObject(hProc, 30) <> WAIT_OBJECT_0
+            DoEvents
+            Dim elapsed As Double
+            elapsed = Timer - tStart
+            If elapsed < 0 Then elapsed = elapsed + 86400#
+            If elapsed > timeoutSeconds Then Exit Do
+        Loop
+        CloseHandle hProc
+    Else
+        Do While Not FileExistsFast(outFile)
+            SleepMs 20
+            DoEvents
+            Dim elapsedFallback As Double
+            elapsedFallback = Timer - tStart
+            If elapsedFallback < 0 Then elapsedFallback = elapsedFallback + 86400#
+            If elapsedFallback > timeoutSeconds Then Exit Do
+        Loop
+    End If
+
+    ' Allow brief settle if AV is scanning the newly written output file
+    Dim settle As Long
+    For settle = 1 To 10
+        If FileExistsFast(outFile) Then Exit For
+        SleepMs 20
         DoEvents
-        Dim elapsed As Double
-        elapsed = Timer - tStart
-        If elapsed < 0 Then elapsed = elapsed + 86400#
-        If elapsed > timeoutSeconds Then Exit Do
-    Loop
+    Next settle
 End Sub
 
 Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As Boolean, ByVal rightNumbered As Boolean)
