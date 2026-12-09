@@ -171,6 +171,40 @@ public sealed class WordComBridgeTests
     }
 
     [Fact]
+    public void ConvertEquations_PreservesParagraphFormat_AndReportsProgress()
+    {
+        string ommlFlatOpc = BuildFlatOpc(includeOmml: true, includeOle: false, mtefPayload: [], includeSvg: false);
+        var app = new FakeWordApp(ommlFlatOpc, ommlFlatOpc);
+        var eq1 = new FakeOMath(ommlFlatOpc);
+        eq1.Range.ParagraphFormat.Alignment = 0; // wdAlignParagraphLeft
+        eq1.Range.ParagraphFormat.LeftIndent = 18.0f;
+        eq1.Range.ParagraphFormat.FirstLineIndent = -9.0f;
+        eq1.Range.ResetAlignmentOnInsertXml = true;
+
+        var eq2 = new FakeOMath(ommlFlatOpc);
+        app.ActiveDocument.Content.OMaths.Add(eq1);
+        app.ActiveDocument.Content.OMaths.Add(eq2);
+
+        var bridge = new WordComBridge(app, new StubConverter());
+        var updates = new List<(int Current, int Total)>();
+
+        int converted = bridge.ConvertEquations(
+            ScanScope.WholeDocument,
+            ConversionDirection.OmmlToMathTypeOle,
+            includeOle: false,
+            includeSvg: false,
+            includeOmml: true,
+            progressCallback: (c, t) => updates.Add((c, t)));
+
+        Assert.Equal(2, converted);
+        Assert.Equal(0, eq1.Range.ParagraphFormat.Alignment);
+        Assert.Equal(18.0f, eq1.Range.ParagraphFormat.LeftIndent);
+        Assert.Equal(-9.0f, eq1.Range.ParagraphFormat.FirstLineIndent);
+        Assert.Equal(-14.5f, eq1.Range.Font.Position);
+        Assert.Equal([(1, 2), (2, 2)], updates);
+    }
+
+    [Fact]
     public void RibbonImageProvider_ReturnsPictureDisp_ForRibbonIds()
     {
         object? pic = RibbonImageProvider.GetPictureDispForControl("InsertInlineBtn");
@@ -245,7 +279,7 @@ public sealed class WordComBridgeTests
         public string ConvertOmmlToMathTypeOleFlatOpc(string ommlOrFlatOpcXml)
         {
             OmmlToMathTypeOleCalls++;
-            return "<pkg:package xmlns:pkg=\"http://schemas.microsoft.com/office/2006/xmlPackage\"/>";
+            return """<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"><pkg:part pkg:name="/word/document.xml" pkg:contentType="application/xml"><pkg:xmlData><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:position w:val="-29"/></w:rPr></w:r></w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>""";
         }
     }
 
@@ -283,13 +317,38 @@ public sealed class WordComBridgeTests
         public string WordOpenXML { get; } = xml;
         public FakeOMaths OMaths { get; } = new();
         public FakeInlineShapes InlineShapes { get; } = new();
+        public FakeParagraphFormat ParagraphFormat { get; } = new();
+        public FakeFont Font { get; } = new();
         public FakeRange? NextStoryRange { get; set; }
         public string? LastInsertedXml { get; private set; }
         public string? Text { get; set; }
         public bool Deleted { get; private set; }
+        public bool ResetAlignmentOnInsertXml { get; set; }
 
-        public void InsertXML(string xml) => LastInsertedXml = xml;
+        public void InsertXML(string xml)
+        {
+            LastInsertedXml = xml;
+            if (ResetAlignmentOnInsertXml)
+            {
+                ParagraphFormat.Alignment = 1; // Simulate InsertXML overwriting alignment
+                ParagraphFormat.LeftIndent = 0f;
+                ParagraphFormat.FirstLineIndent = 0f;
+            }
+        }
+
         public void Delete() => Deleted = true;
+    }
+
+    public sealed class FakeParagraphFormat
+    {
+        public int Alignment { get; set; }
+        public float LeftIndent { get; set; }
+        public float FirstLineIndent { get; set; }
+    }
+
+    public sealed class FakeFont
+    {
+        public float Position { get; set; }
     }
 
     public sealed class FakeOMaths

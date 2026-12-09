@@ -48,6 +48,14 @@ public sealed class FlatOpcPackageHelperTests
     }
 
     [Fact]
+    public void ExtractPositionPoints_ParsesHalfPointsToPoints()
+    {
+        const string xml = """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:position w:val="-29"/></w:rPr></w:r></w:p></w:body></w:document>""";
+        Assert.Equal(-14.5f, FlatOpcPackageHelper.ExtractPositionPoints(xml));
+        Assert.Null(FlatOpcPackageHelper.ExtractPositionPoints(SampleOmml));
+    }
+
+    [Fact]
     public void ScanFlatOpc_DetectsOmml_MathTypeOle_And_SvgMathType()
     {
         byte[] mtefPayload = [0x1C, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04];

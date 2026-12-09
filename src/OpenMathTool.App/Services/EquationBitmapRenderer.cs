@@ -14,7 +14,7 @@ public static class EquationBitmapRenderer
 {
     public sealed record RenderedPng(byte[] PngBytes, double WidthPt, double HeightPt);
     public sealed record RenderedEmf(byte[] EmfBytes, double WidthPt, double HeightPt);
-    public sealed record RenderedWmf(byte[] WmfBytes, double WidthPt, double HeightPt);
+    public sealed record RenderedWmf(byte[] WmfBytes, double WidthPt, double HeightPt, double DescentPt = 0.0);
 
     private interface IRenderTarget
     {
@@ -658,7 +658,7 @@ public static class EquationBitmapRenderer
         var (box, widthPt, heightPt) = MeasureRoot(node, baseFontPt);
         var wmf = new WmfRenderTarget(widthPt, heightPt);
         box.Draw(wmf, (float)OuterPadPt, (float)(OuterPadPt + box.Ascent));
-        return new RenderedWmf(wmf.Build(), widthPt, heightPt);
+        return new RenderedWmf(wmf.Build(), widthPt, heightPt, OuterPadPt + box.Descent);
     }
 
     private static LayoutBox Measure(Graphics g, MathNode node, double fontSizePt)
@@ -1049,6 +1049,43 @@ public static class EquationBitmapRenderer
         }
     }
 
+    private static readonly Lazy<HashSet<string>> InstalledFontFamilies = new(() =>
+    {
+        using var collection = new InstalledFontCollection();
+        return collection.Families.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    });
+
+    private static string ResolveFontFamily(string? fontFamily, string text)
+    {
+        bool hasBangla = text.Any(c => c is >= '\u0980' and <= '\u09FF');
+        if (hasBangla &&
+            (string.IsNullOrWhiteSpace(fontFamily) ||
+             string.Equals(fontFamily, "Times New Roman", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Calibri", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Arial", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "Nirmala UI";
+        }
+
+        string candidate = string.IsNullOrWhiteSpace(fontFamily) ? "Times New Roman" : fontFamily.Trim();
+        var installed = InstalledFontFamilies.Value;
+        if (installed.Contains(candidate))
+            return candidate;
+
+        foreach (string suffix in new[] { " Normal", " Regular", " Bold", " Italic" })
+        {
+            if (candidate.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                string stripped = candidate[..^suffix.Length].TrimEnd();
+                if (installed.Contains(stripped))
+                    return stripped;
+            }
+        }
+
+        return hasBangla ? "Nirmala UI" : "Times New Roman";
+    }
+
     private static LayoutBox MeasureText(
         Graphics g,
         string text,
@@ -1059,15 +1096,7 @@ public static class EquationBitmapRenderer
         if (string.IsNullOrEmpty(text))
             return new LayoutBox(2.0, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
 
-        if (text.Any(c => c is >= '\u0980' and <= '\u09FF') &&
-            (string.IsNullOrWhiteSpace(fontFamily) ||
-             string.Equals(fontFamily, "Times New Roman", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(fontFamily, "Calibri", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(fontFamily, "Arial", StringComparison.OrdinalIgnoreCase)))
-        {
-            fontFamily = "Nirmala UI";
-        }
+        fontFamily = ResolveFontFamily(fontFamily, text);
 
         using var font = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
         using var fmt = new StringFormat(StringFormat.GenericTypographic)

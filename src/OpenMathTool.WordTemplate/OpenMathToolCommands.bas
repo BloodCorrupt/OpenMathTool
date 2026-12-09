@@ -200,6 +200,12 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
 
     If Len(Trim$(xmlContent)) = 0 Then Exit Sub
 
+    Dim startPos As Long
+    startPos = 0
+    On Error Resume Next
+    startPos = Selection.Start
+    On Error GoTo 0
+
     If rightNumbered Then
         Dim tbl As Table
         Set tbl = ActiveDocument.Tables.Add(Selection.Range, 1, 3)
@@ -211,7 +217,9 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
         tbl.Columns(3).PreferredWidth = 15
 
         tbl.Cell(1, 2).Range.ParagraphFormat.Alignment = wdAlignParagraphCenter
+        startPos = tbl.Cell(1, 2).Range.Start
         tbl.Cell(1, 2).Range.InsertXML xmlContent
+        ApplyInsertedPosition tbl.Cell(1, 2).Range, startPos, xmlContent
 
         tbl.Cell(1, 3).Range.ParagraphFormat.Alignment = wdAlignParagraphRight
         tbl.Cell(1, 3).Range.Select
@@ -221,7 +229,9 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
             Selection.TypeParagraph
             Selection.ParagraphFormat.Alignment = wdAlignParagraphCenter
         End If
+        startPos = Selection.Start
         Selection.InsertXML xmlContent
+        ApplyInsertedPosition Selection.Range, startPos, xmlContent
     End If
 End Sub
 
@@ -277,8 +287,11 @@ Public Sub OnEditSelected(Optional control As IRibbonControl = Nothing)
         Dim xmlOut As String
         xmlOut = ReadUtf8Text(outFile)
         If Len(Trim$(xmlOut)) > 0 Then
+            Dim editStart As Long
+            editStart = targetRange.Start
             targetRange.Delete
             targetRange.InsertXML xmlOut
+            ApplyInsertedPosition targetRange, editStart, xmlOut
         End If
     End If
 
@@ -367,12 +380,102 @@ NotMt:
     IsMathTypeOleShape = False
 End Function
 
+Private Function ExtractPositionPoints(ByVal xmlText As String) As Single
+    ExtractPositionPoints = 0!
+    Dim marker As String
+    marker = "w:position w:val="""
+    Dim pos As Long
+    pos = InStr(1, xmlText, marker, vbTextCompare)
+    If pos = 0 Then
+        marker = "w:position"
+        pos = InStr(1, xmlText, marker, vbTextCompare)
+        If pos = 0 Then Exit Function
+        Dim valPos As Long
+        valPos = InStr(pos, xmlText, "val=""", vbTextCompare)
+        If valPos = 0 Then Exit Function
+        pos = valPos + 5
+    Else
+        pos = pos + Len(marker)
+    End If
+
+    Dim endPos As Long
+    endPos = InStr(pos, xmlText, """")
+    If endPos <= pos Then Exit Function
+
+    Dim numStr As String
+    numStr = Trim$(Mid$(xmlText, pos, endPos - pos))
+    If IsNumeric(numStr) Then
+        ExtractPositionPoints = CSng(Val(numStr)) / 2!
+    End If
+End Function
+
+Private Sub ApplyInsertedPosition(ByVal targetRange As Range, ByVal startPos As Long, ByVal xmlText As String)
+    Dim posPt As Single
+    posPt = ExtractPositionPoints(xmlText)
+    If posPt = 0! Then Exit Sub
+
+    On Error Resume Next
+    Dim posRange As Range
+    Set posRange = Nothing
+
+    If targetRange.InlineShapes.Count > 0 Then
+        Set posRange = targetRange.InlineShapes(1).Range
+    End If
+
+    If posRange Is Nothing Then
+        ' Word InsertXML collapses targetRange to startPos; find the newly inserted InlineShape in the host paragraph
+        Dim paraShapes As InlineShapes
+        Set paraShapes = targetRange.Paragraphs(1).Range.InlineShapes
+        Dim i As Long
+        For i = 1 To paraShapes.Count
+            If Abs(paraShapes(i).Range.Start - startPos) <= 8 Then
+                Set posRange = paraShapes(i).Range
+                Exit For
+            End If
+        Next i
+    End If
+
+    If posRange Is Nothing Then
+        Dim endPos As Long
+        endPos = targetRange.End
+        If endPos <= startPos Then endPos = startPos + 40
+        Dim spanRange As Range
+        Set spanRange = targetRange.Parent.Range(startPos, endPos)
+        If Not spanRange Is Nothing Then
+            If spanRange.InlineShapes.Count > 0 Then
+                Set posRange = spanRange.InlineShapes(1).Range
+            Else
+                Set posRange = spanRange
+            End If
+        End If
+    End If
+
+    If posRange Is Nothing Then Set posRange = targetRange.Duplicate
+    posRange.Font.Position = posPt
+    On Error GoTo 0
+End Sub
+
 Private Function ConvertSingleRangeXml(ByVal exe As String, ByVal eqRange As Range, ByVal mode As String) As Boolean
     Dim inFile As String, outFile As String
     inFile = GetTempFile(".xml")
     outFile = GetTempFile(".xml")
 
+    Dim startPos As Long
+    startPos = eqRange.Start
+
+    Dim origAlign As Long
+    Dim origLeftIndent As Single
+    Dim origFirstLine As Single
+    Dim hasOrigFormat As Boolean
+    hasOrigFormat = False
+    On Error Resume Next
+    origAlign = eqRange.ParagraphFormat.Alignment
+    origLeftIndent = eqRange.ParagraphFormat.LeftIndent
+    origFirstLine = eqRange.ParagraphFormat.FirstLineIndent
+    If Err.Number = 0 Then hasOrigFormat = True
+    Err.Clear
     On Error GoTo Cleanup
+
     WriteUtf8Text inFile, eqRange.WordOpenXML
     Dim cmd As String
     cmd = """" & exe & """ --cli convert-xml " & mode & " """ & inFile & """ """ & outFile & """"
@@ -385,6 +488,15 @@ Private Function ConvertSingleRangeXml(ByVal exe As String, ByVal eqRange As Ran
         xmlOut = ReadUtf8Text(outFile)
         If Len(Trim$(xmlOut)) > 0 Then
             eqRange.InsertXML xmlOut
+            ApplyInsertedPosition eqRange, startPos, xmlOut
+            If hasOrigFormat Then
+                On Error Resume Next
+                eqRange.ParagraphFormat.Alignment = origAlign
+                eqRange.ParagraphFormat.LeftIndent = origLeftIndent
+                eqRange.ParagraphFormat.FirstLineIndent = origFirstLine
+                Err.Clear
+                On Error GoTo Cleanup
+            End If
             ConvertSingleRangeXml = True
         End If
     End If
@@ -394,7 +506,29 @@ Cleanup:
     DeleteIfExists outFile
 End Function
 
-Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range, ByVal mode As String) As Long
+Private Function CountRangeEquations(ByVal scope As Range, ByVal mode As String) As Long
+    Dim i As Long
+    If mode = "omml2mtef" Then
+        On Error Resume Next
+        CountRangeEquations = scope.OMaths.Count
+        On Error GoTo 0
+    ElseIf mode = "mtef2omml" Then
+        Dim shpCount As Long
+        Dim mtCount As Long
+        mtCount = 0
+        On Error Resume Next
+        shpCount = scope.InlineShapes.Count
+        On Error GoTo 0
+        For i = 1 To shpCount
+            If IsMathTypeOleShape(scope.InlineShapes(i)) Then
+                mtCount = mtCount + 1
+            End If
+        Next i
+        CountRangeEquations = mtCount
+    End If
+End Function
+
+Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range, ByVal mode As String, ByVal prog As Object, ByRef doneCount As Long, ByVal totalCount As Long) As Long
     Dim count As Long
     Dim i As Long
     Dim eqRange As Range
@@ -405,9 +539,17 @@ Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range
         omCount = scope.OMaths.Count
         On Error GoTo 0
         For i = omCount To 1 Step -1
+            If Not prog Is Nothing Then
+                If prog.CancelRequested Then Exit For
+            End If
             Set eqRange = scope.OMaths(i).Range
             If ConvertSingleRangeXml(exe, eqRange, mode) Then
                 count = count + 1
+            End If
+            doneCount = doneCount + 1
+            If Not prog Is Nothing Then
+                prog.UpdateProgress doneCount, totalCount
+                DoEvents
             End If
         Next i
     ElseIf mode = "mtef2omml" Then
@@ -416,12 +558,20 @@ Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range
         shpCount = scope.InlineShapes.Count
         On Error GoTo 0
         For i = shpCount To 1 Step -1
+            If Not prog Is Nothing Then
+                If prog.CancelRequested Then Exit For
+            End If
             Dim shp As InlineShape
             Set shp = scope.InlineShapes(i)
             If IsMathTypeOleShape(shp) Then
                 Set eqRange = shp.Range
                 If ConvertSingleRangeXml(exe, eqRange, mode) Then
                     count = count + 1
+                End If
+                doneCount = doneCount + 1
+                If Not prog Is Nothing Then
+                    prog.UpdateProgress doneCount, totalCount
+                    DoEvents
                 End If
             End If
         Next i
@@ -439,16 +589,16 @@ Private Sub ConvertEquationsWithMode(ByVal mode As String, ByVal wholeDocument A
         Exit Sub
     End If
 
-    Dim total As Long
-    total = 0
+    Dim totalCount As Long
+    totalCount = 0
+    Dim st As Range
+    Dim curStory As Range
 
     If wholeDocument Then
-        Dim st As Range
         For Each st In ActiveDocument.StoryRanges
-            Dim curStory As Range
             Set curStory = st
             Do While Not curStory Is Nothing
-                total = total + ConvertRangeEquations(exe, curStory, mode)
+                totalCount = totalCount + CountRangeEquations(curStory, mode)
                 On Error Resume Next
                 Set curStory = curStory.NextStoryRange
                 If Err.Number <> 0 Then
@@ -459,10 +609,56 @@ Private Sub ConvertEquationsWithMode(ByVal mode As String, ByVal wholeDocument A
             Loop
         Next st
     Else
-        total = ConvertRangeEquations(exe, Selection.Range, mode)
+        totalCount = CountRangeEquations(Selection.Range, mode)
     End If
 
-    MsgBox "Converted " & total & " equation(s).", vbInformation, "Open Math Tool"
+    If totalCount = 0 Then
+        MsgBox "No matching equations found.", vbInformation, "Open Math Tool"
+        Exit Sub
+    End If
+
+    Dim prog As frmProgress
+    Set prog = New frmProgress
+    prog.InitProgress totalCount
+    prog.Show vbModeless
+    DoEvents
+
+    Dim total As Long
+    Dim doneCount As Long
+    total = 0
+    doneCount = 0
+
+    If wholeDocument Then
+        For Each st In ActiveDocument.StoryRanges
+            If prog.CancelRequested Then Exit For
+            Set curStory = st
+            Do While Not curStory Is Nothing
+                If prog.CancelRequested Then Exit Do
+                total = total + ConvertRangeEquations(exe, curStory, mode, prog, doneCount, totalCount)
+                On Error Resume Next
+                Set curStory = curStory.NextStoryRange
+                If Err.Number <> 0 Then
+                    Set curStory = Nothing
+                    Err.Clear
+                End If
+                On Error GoTo 0
+            Loop
+        Next st
+    Else
+        total = ConvertRangeEquations(exe, Selection.Range, mode, prog, doneCount, totalCount)
+    End If
+
+    Dim wasCancelled As Boolean
+    wasCancelled = prog.CancelRequested
+    On Error Resume Next
+    Unload prog
+    On Error GoTo 0
+
+    If wasCancelled Then
+        MsgBox "Cancelled after converting " & total & " of " & totalCount & " equation(s).", vbInformation, "Open Math Tool"
+    Else
+        MsgBox "Converted " & total & " equation(s).", vbInformation, "Open Math Tool"
+    End If
 End Sub
 
 Public Sub OnConvertOmmlToMathTypeSelection(Optional control As IRibbonControl = Nothing)

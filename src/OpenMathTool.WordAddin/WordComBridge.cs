@@ -494,21 +494,74 @@ public sealed class WordComBridge
     /// WholeDocument traverses all Word StoryRanges (including NextStoryRange chains).
     /// Returns the number of equations converted.
     /// </summary>
-    public int ConvertEquations(ScanScope scope, ConversionDirection direction, bool includeOle, bool includeSvg, bool includeOmml)
+    public int ConvertEquations(
+        ScanScope scope,
+        ConversionDirection direction,
+        bool includeOle,
+        bool includeSvg,
+        bool includeOmml,
+        Action<int, int>? progressCallback = null,
+        Func<bool>? isCancelled = null)
     {
         if (!HasActiveDocument)
             return 0;
 
-        int converted = 0;
-        foreach (dynamic targetRange in GetScopeRanges(scope))
+        var ranges = GetScopeRanges(scope).ToList();
+        int totalTarget = 0;
+        if (progressCallback is not null)
         {
-            converted += ConvertRangeInPlace(targetRange, direction, includeOle, includeSvg, includeOmml);
+            foreach (dynamic r in ranges)
+                totalTarget += CountTargetsInRange(r, direction, includeOle, includeSvg, includeOmml);
+        }
+
+        int processed = 0;
+        int converted = 0;
+        Action onStep = () =>
+        {
+            processed++;
+            progressCallback?.Invoke(processed, Math.Max(processed, totalTarget));
+        };
+
+        foreach (dynamic targetRange in ranges)
+        {
+            if (isCancelled?.Invoke() == true)
+                break;
+
+            converted += ConvertRangeInPlace(
+                (object)targetRange,
+                direction,
+                includeOle,
+                includeSvg,
+                includeOmml,
+                onStep,
+                isCancelled);
         }
 
         return converted;
     }
 
-    private int ConvertRangeInPlace(dynamic targetRange, ConversionDirection direction, bool includeOle, bool includeSvg, bool includeOmml)
+    private static int CountTargetsInRange(dynamic targetRange, ConversionDirection direction, bool includeOle, bool includeSvg, bool includeOmml)
+    {
+        try
+        {
+            if (direction == ConversionDirection.MathTypeToOmml)
+                return (includeOle || includeSvg) ? (int)targetRange.InlineShapes.Count : 0;
+            return includeOmml ? (int)targetRange.OMaths.Count : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private int ConvertRangeInPlace(
+        dynamic targetRange,
+        ConversionDirection direction,
+        bool includeOle,
+        bool includeSvg,
+        bool includeOmml,
+        Action? onStep = null,
+        Func<bool>? isCancelled = null)
     {
         int converted = 0;
 
@@ -518,6 +571,9 @@ public sealed class WordComBridge
             int count = (int)shapes.Count;
             for (int i = count; i >= 1; i--)
             {
+                if (isCancelled?.Invoke() == true)
+                    break;
+
                 dynamic shape = shapes.Item(i);
                 int shapeType = (int)shape.Type;
 
@@ -535,8 +591,12 @@ public sealed class WordComBridge
                         if (detected?.MtefBytes is not null)
                         {
                             string omml = _converter.ConvertMtefBytesToOmml(detected.MtefBytes);
-                            shape.Range.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+                            dynamic eqRange = shape.Range;
+                            var savedFormat = TryCaptureParagraphFormat(eqRange);
+                            eqRange.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+                            TryRestoreParagraphFormat(eqRange, savedFormat);
                             converted++;
+                            onStep?.Invoke();
                             continue;
                         }
                     }
@@ -551,10 +611,15 @@ public sealed class WordComBridge
                     if (detected?.SvgContent is not null)
                     {
                         string omml = _converter.ConvertSvgToOmml(detected.SvgContent);
-                        shape.Range.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+                        dynamic eqRange = shape.Range;
+                        var savedFormat = TryCaptureParagraphFormat(eqRange);
+                        eqRange.InsertXML(FlatOpcPackageHelper.WrapOmmlForInsertXml(omml));
+                        TryRestoreParagraphFormat(eqRange, savedFormat);
                         converted++;
                     }
                 }
+
+                onStep?.Invoke();
             }
         }
         else if (direction == ConversionDirection.OmmlToMathTypeOle && includeOmml)
@@ -563,15 +628,24 @@ public sealed class WordComBridge
             int count = (int)omaths.Count;
             for (int i = count; i >= 1; i--)
             {
+                if (isCancelled?.Invoke() == true)
+                    break;
+
                 dynamic omath = omaths.Item(i);
                 dynamic eqRange = omath.Range;
                 string flatOpc = (string)eqRange.WordOpenXML;
                 string oleFlatOpc = _converter.ConvertOmmlToMathTypeOleFlatOpc(flatOpc);
                 if (!string.IsNullOrWhiteSpace(oleFlatOpc))
                 {
+                    var savedFormat = TryCaptureParagraphFormat(eqRange);
+                    int? startPos = TryGetRangeStart(eqRange);
                     eqRange.InsertXML(oleFlatOpc);
+                    TryApplyPosition(eqRange, startPos, oleFlatOpc);
+                    TryRestoreParagraphFormat(eqRange, savedFormat);
                     converted++;
                 }
+
+                onStep?.Invoke();
             }
         }
         else if (direction == ConversionDirection.OmmlToMathTypeSvg && includeOmml)
@@ -580,21 +654,124 @@ public sealed class WordComBridge
             int count = (int)omaths.Count;
             for (int i = count; i >= 1; i--)
             {
+                if (isCancelled?.Invoke() == true)
+                    break;
+
                 dynamic omath = omaths.Item(i);
                 string flatOpc = (string)omath.Range.WordOpenXML;
                 var elements = FlatOpcPackageHelper.ExtractOmmlElements(flatOpc);
                 if (elements.Count == 0)
+                {
+                    onStep?.Invoke();
                     continue;
+                }
 
                 string svg = _converter.ConvertOmmlToSvg(elements[0]);
                 dynamic eqRange = omath.Range;
+                var savedFormat = TryCaptureParagraphFormat(eqRange);
                 eqRange.Delete();
                 InsertSvgAtRange(eqRange, svg);
+                TryRestoreParagraphFormat(eqRange, savedFormat);
                 converted++;
+                onStep?.Invoke();
             }
         }
 
         return converted;
+    }
+
+    private static int? TryGetRangeStart(dynamic range)
+    {
+        try { return (int)range.Start; } catch { return null; }
+    }
+
+    private static void TryApplyPosition(dynamic range, int? startPos, string xml)
+    {
+        float? posPt = FlatOpcPackageHelper.ExtractPositionPoints(xml);
+        if (posPt is null || posPt.Value == 0f)
+            return;
+
+        try
+        {
+            dynamic? posRange = null;
+            try
+            {
+                if ((int)range.InlineShapes.Count > 0)
+                    posRange = range.InlineShapes.Item(1).Range;
+            }
+            catch { }
+
+            if (posRange is null && startPos is not null)
+            {
+                // Word's InsertXML collapses the replaced range to startPos; inspect the host paragraph's InlineShapes
+                try
+                {
+                    dynamic paraShapes = range.Paragraphs.Item(1).Range.InlineShapes;
+                    int pCount = (int)paraShapes.Count;
+                    for (int i = 1; i <= pCount; i++)
+                    {
+                        dynamic shp = paraShapes.Item(i);
+                        int shpStart = (int)shp.Range.Start;
+                        if (Math.Abs(shpStart - startPos.Value) <= 8)
+                        {
+                            posRange = shp.Range;
+                            break;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (posRange is null && startPos is not null)
+            {
+                try
+                {
+                    int endPos = Math.Max((int)range.End, startPos.Value + 40);
+                    dynamic span = range.Parent.Range(startPos.Value, endPos);
+                    posRange = (int)span.InlineShapes.Count > 0
+                        ? span.InlineShapes.Item(1).Range
+                        : span;
+                }
+                catch { }
+            }
+
+            posRange ??= range;
+            posRange.Font.Position = posPt.Value;
+        }
+        catch
+        {
+            // Ignore if mock/range does not expose Font.Position
+        }
+    }
+
+    private readonly record struct SavedParagraphFormat(int? Alignment, float? LeftIndent, float? FirstLineIndent);
+
+    private static SavedParagraphFormat TryCaptureParagraphFormat(dynamic range)
+    {
+        int? align = null;
+        float? leftIndent = null;
+        float? firstLine = null;
+        try { align = (int)range.ParagraphFormat.Alignment; } catch { }
+        try { leftIndent = (float)range.ParagraphFormat.LeftIndent; } catch { }
+        try { firstLine = (float)range.ParagraphFormat.FirstLineIndent; } catch { }
+        return new SavedParagraphFormat(align, leftIndent, firstLine);
+    }
+
+    private static void TryRestoreParagraphFormat(dynamic range, SavedParagraphFormat saved)
+    {
+        try
+        {
+            if (saved.Alignment is not null)
+                range.ParagraphFormat.Alignment = saved.Alignment.Value;
+            if (saved.LeftIndent is not null)
+                range.ParagraphFormat.LeftIndent = saved.LeftIndent.Value;
+            if (saved.FirstLineIndent is not null)
+                range.ParagraphFormat.FirstLineIndent = saved.FirstLineIndent.Value;
+        }
+        catch
+        {
+            // Ignore if range/mock does not expose ParagraphFormat
+        }
     }
 
     private static string WrapDisplayOmml(string ommlXml)

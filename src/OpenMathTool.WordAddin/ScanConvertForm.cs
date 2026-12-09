@@ -23,15 +23,19 @@ public sealed class ScanConvertForm : Form
     private readonly RadioButton _rbToSvg;
 
     private readonly Label _lblStatus;
+    private readonly ProgressBar _progressBar;
     private readonly Button _btnConvert;
     private readonly Button _btnScan;
+    private readonly Button _btnClose;
+    private bool _isConverting;
+    private bool _cancelRequested;
 
     public ScanConvertForm(WordComBridge bridge)
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
         Text = "Open Math Tool — Scan & Convert";
-        ClientSize = new Size(460, 392);
+        ClientSize = new Size(460, 418);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -119,14 +123,24 @@ public sealed class ScanConvertForm : Form
         _lblStatus = new Label
         {
             Text = "Ready.",
-            Location = new Point(16, 320),
+            Location = new Point(16, 318),
             Size = new Size(428, 22)
+        };
+
+        _progressBar = new ProgressBar
+        {
+            Location = new Point(16, 344),
+            Size = new Size(428, 18),
+            Style = ProgressBarStyle.Continuous,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 0
         };
 
         _btnScan = new Button
         {
             Text = "Re-Scan",
-            Location = new Point(14, 348),
+            Location = new Point(14, 374),
             Size = new Size(92, 30)
         };
         _btnScan.Click += (_, _) => RefreshScan();
@@ -134,21 +148,27 @@ public sealed class ScanConvertForm : Form
         _btnConvert = new Button
         {
             Text = "Convert",
-            Location = new Point(256, 348),
+            Location = new Point(256, 374),
             Size = new Size(92, 30)
         };
         _btnConvert.Click += OnConvertClick;
 
-        var btnClose = new Button
+        _btnClose = new Button
         {
             Text = "Close",
-            Location = new Point(354, 348),
-            Size = new Size(92, 30),
-            DialogResult = DialogResult.Cancel
+            Location = new Point(354, 374),
+            Size = new Size(92, 30)
+        };
+        _btnClose.Click += (_, _) =>
+        {
+            if (_isConverting)
+                _cancelRequested = true;
+            else
+                Close();
         };
 
-        Controls.AddRange([grpScope, grpDetected, grpConvert, _lblStatus, _btnScan, _btnConvert, btnClose]);
-        CancelButton = btnClose;
+        Controls.AddRange([grpScope, grpDetected, grpConvert, _lblStatus, _progressBar, _btnScan, _btnConvert, _btnClose]);
+        CancelButton = _btnClose;
 
         Load += (_, _) => RefreshScan();
     }
@@ -173,8 +193,13 @@ public sealed class ScanConvertForm : Form
 
     private void OnConvertClick(object? sender, EventArgs e)
     {
+        _isConverting = true;
+        _cancelRequested = false;
         _btnConvert.Enabled = false;
         _btnScan.Enabled = false;
+        _btnClose.Text = "Cancel";
+        _progressBar.Value = 0;
+
         try
         {
             var direction = _rbToOmml.Checked
@@ -188,10 +213,24 @@ public sealed class ScanConvertForm : Form
                 direction,
                 _chkOle.Checked,
                 _chkSvg.Checked,
-                _chkOmml.Checked);
+                _chkOmml.Checked,
+                progressCallback: (current, total) =>
+                {
+                    if (total > 0)
+                    {
+                        _progressBar.Maximum = total;
+                        _progressBar.Value = Math.Min(current, total);
+                        _lblStatus.Text = $"Converting {current} of {total} equations...";
+                    }
+                    Application.DoEvents();
+                },
+                isCancelled: () => _cancelRequested);
 
             RefreshScan();
-            _lblStatus.Text = $"Converted {converted} equation(s).";
+            _progressBar.Value = _cancelRequested ? _progressBar.Value : _progressBar.Maximum;
+            _lblStatus.Text = _cancelRequested
+                ? $"Cancelled after converting {converted} equation(s)."
+                : $"Converted {converted} equation(s).";
         }
         catch (Exception ex)
         {
@@ -199,6 +238,8 @@ public sealed class ScanConvertForm : Form
         }
         finally
         {
+            _isConverting = false;
+            _btnClose.Text = "Close";
             _btnConvert.Enabled = true;
             _btnScan.Enabled = true;
         }

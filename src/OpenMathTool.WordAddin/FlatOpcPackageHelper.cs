@@ -69,6 +69,45 @@ public static class FlatOpcPackageHelper
     }
 
     /// <summary>
+    /// Extracts the WordprocessingML &lt;w:position w:val="..."/&gt; baseline offset in points (half-points / 2),
+    /// or returns null if not present.
+    /// </summary>
+    public static float? ExtractPositionPoints(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml))
+            return null;
+
+        try
+        {
+            var doc = XDocument.Parse(xml);
+            var posElem = doc.Descendants(WNs + "position").FirstOrDefault();
+            string? valStr = posElem?.Attribute(WNs + "val")?.Value
+                ?? posElem?.Attribute("val")?.Value;
+
+            if (int.TryParse(valStr, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int halfPts)
+                && halfPts != 0)
+            {
+                return halfPts / 2f;
+            }
+        }
+        catch
+        {
+            // Fall back to string scan if fragment is partial XML
+            const string marker = "w:position w:val=\"";
+            int idx = xml.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                int start = idx + marker.Length;
+                int end = xml.IndexOf('"', start);
+                if (end > start && int.TryParse(xml.AsSpan(start, end - start), out int halfPts) && halfPts != 0)
+                    return halfPts / 2f;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Wraps an OMML element (&lt;m:oMath&gt; or &lt;m:oMathPara&gt;) in a WordprocessingML document
     /// suitable for Word's Range.InsertXML(...).
     /// </summary>

@@ -173,7 +173,20 @@ public static class WordCliRunner
                 new XAttribute(vNs + "ext", "edit"),
                 new XAttribute("aspectratio", "t")));
 
+        XElement? runRPr = null;
+        if (!isDisplay && (preview.DescentPt > 0 || preview.HeightPt > 16.0))
+        {
+            double descent = preview.DescentPt > 0 ? preview.DescentPt : preview.HeightPt * 0.35;
+            int posHalfPts = Math.Clamp(-(int)Math.Round(descent * 2.0), -40, 0);
+            if (posHalfPts < 0)
+            {
+                runRPr = new XElement(WordNs + "rPr",
+                    new XElement(WordNs + "position", new XAttribute(WordNs + "val", posHalfPts)));
+            }
+        }
+
         var oleRun = new XElement(WordNs + "r",
+            runRPr,
             new XElement(WordNs + "object",
                 new XAttribute(WordNs + "dxaOrig", dxa),
                 new XAttribute(WordNs + "dyaOrig", dya),
@@ -303,15 +316,17 @@ public static class WordCliRunner
             if (omath is null)
                 return xml;
 
-            bool isDisplay = omath.Parent?.Name.LocalName == "oMathPara";
-            if (!isDisplay)
-            {
-                var p = omath.Ancestors().FirstOrDefault(a => a.Name.LocalName == "p");
-                var jc = p?.Elements().FirstOrDefault(e => e.Name.LocalName == "pPr")
+            var p = omath.Ancestors().FirstOrDefault(a => a.Name.LocalName == "p");
+            var wJc = p?.Elements().FirstOrDefault(e => e.Name.LocalName == "pPr")
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "jc")
+                ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
+            var mJc = omath.Parent?.Name.LocalName == "oMathPara"
+                ? omath.Parent.Elements().FirstOrDefault(e => e.Name.LocalName == "oMathParaPr")
                     ?.Elements().FirstOrDefault(e => e.Name.LocalName == "jc")
-                    ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
-                isDisplay = string.Equals(jc, "center", StringComparison.OrdinalIgnoreCase);
-            }
+                    ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value
+                : null;
+            bool isDisplay = string.Equals(wJc, "center", StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(mJc, "center", StringComparison.OrdinalIgnoreCase);
 
             var ast = OmmlConverter.FromOmmlElement(omath);
             convertedCount = 1;
