@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using Microsoft.Win32;
 
 namespace OpenMathTool.WordAddin;
 
@@ -19,21 +20,41 @@ public static class AppLauncher
         if (!string.IsNullOrEmpty(addinDir))
         {
             candidates.Add(Path.Combine(addinDir, "OpenMathTool.App.exe"));
+            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "App", "OpenMathTool.App.exe")));
+            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "App", "OpenMathTool.App.exe")));
             candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "OpenMathTool.App.exe")));
-            // Development build layout: src/OpenMathTool.WordAddin/bin/Debug/net10.0-windows -> src/OpenMathTool.App/bin/Debug/net10.0
-            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "..", "..", "OpenMathTool.App", "bin", "Debug", "net10.0", "OpenMathTool.App.exe")));
+            // Development build layout: src/OpenMathTool.WordAddin/bin/Debug|Release/net10.0-windows -> src/OpenMathTool.App/bin/...
+            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "..", "..", "OpenMathTool.App", "bin", "Release", "net10.0-windows", "OpenMathTool.App.exe")));
+            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "..", "..", "OpenMathTool.App", "bin", "Debug", "net10.0-windows", "OpenMathTool.App.exe")));
             candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "..", "..", "OpenMathTool.App", "bin", "Release", "net10.0", "OpenMathTool.App.exe")));
+            candidates.Add(Path.GetFullPath(Path.Combine(addinDir, "..", "..", "..", "..", "OpenMathTool.App", "bin", "Debug", "net10.0", "OpenMathTool.App.exe")));
         }
 
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (!string.IsNullOrEmpty(localAppData))
         {
+            candidates.Add(Path.Combine(localAppData, "Programs", "OpenMathTool", "App", "OpenMathTool.App.exe"));
             candidates.Add(Path.Combine(localAppData, "Programs", "OpenMathTool", "OpenMathTool.App.exe"));
+        }
+
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool", writable: false);
+            if (key?.GetValue("InstallLocation") is string instDir && !string.IsNullOrWhiteSpace(instDir))
+            {
+                candidates.Add(Path.Combine(instDir, "App", "OpenMathTool.App.exe"));
+                candidates.Add(Path.Combine(instDir, "OpenMathTool.App.exe"));
+            }
+        }
+        catch
+        {
+            // Ignore registry lookup errors
         }
 
         string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         if (!string.IsNullOrEmpty(programFiles))
         {
+            candidates.Add(Path.Combine(programFiles, "OpenMathTool", "App", "OpenMathTool.App.exe"));
             candidates.Add(Path.Combine(programFiles, "OpenMathTool", "OpenMathTool.App.exe"));
         }
 
@@ -121,6 +142,49 @@ public static class AppLauncher
         {
             File.WriteAllBytes(tempIn, inputBytes);
             return RunEditProcess(exePath, tempIn, tempOut, outputFormat);
+        }
+        finally
+        {
+            TryDeleteFile(tempIn);
+            TryDeleteFile(tempOut);
+        }
+    }
+
+    /// <summary>
+    /// Runs OpenMathTool.App.exe in headless --cli convert-xml mode and returns the converted XML.
+    /// </summary>
+    public static string RunCliConvertXml(string mode, string inputXml, string? exePath = null)
+    {
+        exePath ??= FindAppExecutable();
+        if (exePath is null || !File.Exists(exePath))
+            throw new FileNotFoundException("Could not locate OpenMathTool.App.exe.");
+
+        string id = Guid.NewGuid().ToString("N");
+        string tempIn = Path.Combine(Path.GetTempPath(), $"omt_cli_in_{id}.xml");
+        string tempOut = Path.Combine(Path.GetTempPath(), $"omt_cli_out_{id}.xml");
+
+        try
+        {
+            var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            File.WriteAllText(tempIn, inputXml, utf8NoBom);
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = $"--cli convert-xml {mode} \"{tempIn}\" \"{tempOut}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var process = Process.Start(psi);
+            process?.WaitForExit();
+
+            if (process?.ExitCode == 0 && File.Exists(tempOut))
+            {
+                return File.ReadAllText(tempOut, utf8NoBom);
+            }
+
+            throw new InvalidOperationException($"OpenMathTool.App.exe --cli convert-xml {mode} failed with exit code {process?.ExitCode}.");
         }
         finally
         {

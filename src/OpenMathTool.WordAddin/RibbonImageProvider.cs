@@ -102,6 +102,11 @@ public static class RibbonImageProvider
                 DrawBadge(g, dark, "Aa");
                 break;
             case "ScanConvertBtn":
+            case "ConvertEquationsMenu":
+            case "ConvertOmmlToMtSelBtn":
+            case "ConvertOmmlToMtDocBtn":
+            case "ConvertMtToOmmlSelBtn":
+            case "ConvertMtToOmmlDocBtn":
                 DrawBadge(g, green, "⇄");
                 break;
             case "ExportEqBtn":

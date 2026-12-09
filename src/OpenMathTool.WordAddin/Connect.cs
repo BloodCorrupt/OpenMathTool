@@ -273,6 +273,42 @@ public sealed class Connect : IDTExtensibility2, IRibbonExtensibility
         }
     }
 
+    public void OnConvertOmmlToMathTypeSelection(IRibbonControl control) =>
+        RunDirectConversion(ScanScope.SelectedSection, ConversionDirection.OmmlToMathTypeOle);
+
+    public void OnConvertOmmlToMathTypeDocument(IRibbonControl control) =>
+        RunDirectConversion(ScanScope.WholeDocument, ConversionDirection.OmmlToMathTypeOle);
+
+    public void OnConvertMathTypeToOmmlSelection(IRibbonControl control) =>
+        RunDirectConversion(ScanScope.SelectedSection, ConversionDirection.MathTypeToOmml);
+
+    public void OnConvertMathTypeToOmmlDocument(IRibbonControl control) =>
+        RunDirectConversion(ScanScope.WholeDocument, ConversionDirection.MathTypeToOmml);
+
+    private void RunDirectConversion(ScanScope scope, ConversionDirection direction)
+    {
+        if (!TryCreateBridge(out var bridge))
+            return;
+
+        try
+        {
+            int count = bridge.ConvertEquations(
+                scope,
+                direction,
+                includeOle: direction == ConversionDirection.MathTypeToOmml,
+                includeSvg: direction == ConversionDirection.MathTypeToOmml,
+                includeOmml: direction == ConversionDirection.OmmlToMathTypeOle);
+
+            MessageBox.Show($"Converted {count} equation(s).",
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Conversion failed: {ex.Message}",
+                "Open Math Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     public void OnExportEquations(IRibbonControl control)
     {
         if (!TryCreateBridge(out var bridge))

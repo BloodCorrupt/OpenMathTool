@@ -117,6 +117,60 @@ public sealed class WordComBridgeTests
     }
 
     [Fact]
+    public void Scan_WholeDocument_TraversesStoryRangesAndNextStoryRangeChain()
+    {
+        string mainXml = BuildFlatOpc(includeOmml: true, includeOle: false, mtefPayload: [], includeSvg: false);
+        string headerXml = BuildFlatOpc(includeOmml: true, includeOle: false, mtefPayload: [], includeSvg: false);
+        string selectionXml = BuildFlatOpc(includeOmml: false, includeOle: false, mtefPayload: [], includeSvg: false);
+
+        var app = new FakeWordApp(mainXml, selectionXml);
+        var headerStory = new FakeRange(headerXml);
+        app.ActiveDocument.Content.NextStoryRange = headerStory;
+        app.ActiveDocument.StoryRanges = [app.ActiveDocument.Content];
+
+        var bridge = new WordComBridge(app, new StubConverter());
+
+        var wholeSummary = bridge.Scan(ScanScope.WholeDocument);
+        Assert.Equal(2, wholeSummary.WordOmmlCount);
+
+        var selSummary = bridge.Scan(ScanScope.SelectedSection);
+        Assert.Equal(0, selSummary.WordOmmlCount);
+    }
+
+    [Fact]
+    public void ConvertEquations_OmmlToMathTypeOle_ConvertsInReverseOrderAcrossStories()
+    {
+        string ommlFlatOpc = BuildFlatOpc(includeOmml: true, includeOle: false, mtefPayload: [], includeSvg: false);
+        var app = new FakeWordApp(ommlFlatOpc, ommlFlatOpc);
+        var eq1 = new FakeOMath(ommlFlatOpc);
+        var eq2 = new FakeOMath(ommlFlatOpc);
+        app.ActiveDocument.Content.OMaths.Add(eq1);
+        app.ActiveDocument.Content.OMaths.Add(eq2);
+
+        var headerStory = new FakeRange(ommlFlatOpc);
+        var headerEq = new FakeOMath(ommlFlatOpc);
+        headerStory.OMaths.Add(headerEq);
+        app.ActiveDocument.Content.NextStoryRange = headerStory;
+        app.ActiveDocument.StoryRanges = [app.ActiveDocument.Content];
+
+        var converter = new StubConverter();
+        var bridge = new WordComBridge(app, converter);
+
+        int converted = bridge.ConvertEquations(
+            ScanScope.WholeDocument,
+            ConversionDirection.OmmlToMathTypeOle,
+            includeOle: false,
+            includeSvg: false,
+            includeOmml: true);
+
+        Assert.Equal(3, converted);
+        Assert.Equal(3, converter.OmmlToMathTypeOleCalls);
+        Assert.NotNull(eq1.Range.LastInsertedXml);
+        Assert.NotNull(eq2.Range.LastInsertedXml);
+        Assert.NotNull(headerEq.Range.LastInsertedXml);
+    }
+
+    [Fact]
     public void RibbonImageProvider_ReturnsPictureDisp_ForRibbonIds()
     {
         object? pic = RibbonImageProvider.GetPictureDispForControl("InsertInlineBtn");
@@ -164,6 +218,7 @@ public sealed class WordComBridgeTests
         public int MtefToOmmlCalls { get; private set; }
         public int SvgToOmmlCalls { get; private set; }
         public int OmmlToSvgCalls { get; private set; }
+        public int OmmlToMathTypeOleCalls { get; private set; }
 
         public string ConvertMtefBytesToOmml(byte[] mtefBytes)
         {
@@ -187,6 +242,11 @@ public sealed class WordComBridgeTests
         public string ConvertLatexToOmml(string latex) => SampleOmml;
         public string ConvertOmmlToLatex(string ommlXml) => "a+b";
         public string ConvertOmmlToMathMl(string ommlXml) => "<math><mi>a</mi><mo>+</mo><mi>b</mi></math>";
+        public string ConvertOmmlToMathTypeOleFlatOpc(string ommlOrFlatOpcXml)
+        {
+            OmmlToMathTypeOleCalls++;
+            return "<pkg:package xmlns:pkg=\"http://schemas.microsoft.com/office/2006/xmlPackage\"/>";
+        }
     }
 
     public sealed class FakeWordApp
@@ -210,6 +270,7 @@ public sealed class WordComBridgeTests
     public sealed class FakeDocument(string xml)
     {
         public FakeRange Content { get; } = new(xml);
+        public List<FakeRange>? StoryRanges { get; set; }
     }
 
     public sealed class FakeSelection(string xml)
@@ -222,6 +283,7 @@ public sealed class WordComBridgeTests
         public string WordOpenXML { get; } = xml;
         public FakeOMaths OMaths { get; } = new();
         public FakeInlineShapes InlineShapes { get; } = new();
+        public FakeRange? NextStoryRange { get; set; }
         public string? LastInsertedXml { get; private set; }
         public string? Text { get; set; }
         public bool Deleted { get; private set; }

@@ -100,13 +100,35 @@
                   screentip="Format Equations"
                   supertip="Apply consistent font and size formatting to equations in the document."
                   onAction="OnFormatEquations" />
-          <button id="ScanConvertBtn"
-                  label="Convert Equations"
-                  size="normal"
-                  getImage="GetRibbonImage"
-                  screentip="Scan &amp; Convert Equations"
-                  supertip="Scan the whole document or selected section and convert between MathType (OLE/SVG) and Word OMML."
-                  onAction="OnScanAndConvert" />
+          <menu id="ConvertEquationsMenu"
+                label="Convert Equations"
+                size="normal"
+                getImage="GetRibbonImage"
+                screentip="Convert Equations"
+                supertip="Convert between Word OMML and MathType OLE/SVG across Selection or Whole Document.">
+            <button id="ScanConvertBtn"
+                    label="Scan &amp; Convert..."
+                    getImage="GetRibbonImage"
+                    onAction="OnScanAndConvert" />
+            <menuSeparator id="ConvertSep1" />
+            <button id="ConvertOmmlToMtSelBtn"
+                    label="OMML -&gt; MathType (Selection)"
+                    getImage="GetRibbonImage"
+                    onAction="OnConvertOmmlToMathTypeSelection" />
+            <button id="ConvertOmmlToMtDocBtn"
+                    label="OMML -&gt; MathType (Whole Document)"
+                    getImage="GetRibbonImage"
+                    onAction="OnConvertOmmlToMathTypeDocument" />
+            <menuSeparator id="ConvertSep2" />
+            <button id="ConvertMtToOmmlSelBtn"
+                    label="MathType -&gt; OMML (Selection)"
+                    getImage="GetRibbonImage"
+                    onAction="OnConvertMathTypeToOmmlSelection" />
+            <button id="ConvertMtToOmmlDocBtn"
+                    label="MathType -&gt; OMML (Whole Document)"
+                    getImage="GetRibbonImage"
+                    onAction="OnConvertMathTypeToOmmlDocument" />
+          </menu>
         </group>
 
         <group id="PublishGroup" label="Publish">

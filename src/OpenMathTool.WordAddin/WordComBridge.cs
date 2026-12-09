@@ -466,25 +466,32 @@ public sealed class WordComBridge
     }
 
     /// <summary>
-    /// Scans either the whole document or the selected section and returns equation counts.
+    /// Scans either the whole document (across all StoryRanges + NextStoryRange) or the selected section and returns equation counts.
     /// </summary>
     public ScanSummary Scan(ScanScope scope)
     {
         if (!HasActiveDocument)
             return new ScanSummary(0, 0, 0);
 
-        dynamic targetRange = GetScopeRange(scope);
-        string flatOpc = (string)targetRange.WordOpenXML;
-        var detected = FlatOpcPackageHelper.ScanFlatOpc(flatOpc);
+        int omml = 0;
+        int ole = 0;
+        int svg = 0;
 
-        return new ScanSummary(
-            detected.Count(d => d.Kind == EquationKind.WordOmml),
-            detected.Count(d => d.Kind == EquationKind.MathTypeOle),
-            detected.Count(d => d.Kind == EquationKind.SvgMathType));
+        foreach (dynamic targetRange in GetScopeRanges(scope))
+        {
+            string flatOpc = (string)targetRange.WordOpenXML;
+            var detected = FlatOpcPackageHelper.ScanFlatOpc(flatOpc);
+            omml += detected.Count(d => d.Kind == EquationKind.WordOmml);
+            ole += detected.Count(d => d.Kind == EquationKind.MathTypeOle);
+            svg += detected.Count(d => d.Kind == EquationKind.SvgMathType);
+        }
+
+        return new ScanSummary(omml, ole, svg);
     }
 
     /// <summary>
-    /// Converts equations in the specified scope in-place.
+    /// Converts equations in the specified scope in-place using reverse-order per-equation replacement.
+    /// WholeDocument traverses all Word StoryRanges (including NextStoryRange chains).
     /// Returns the number of equations converted.
     /// </summary>
     public int ConvertEquations(ScanScope scope, ConversionDirection direction, bool includeOle, bool includeSvg, bool includeOmml)
@@ -492,7 +499,17 @@ public sealed class WordComBridge
         if (!HasActiveDocument)
             return 0;
 
-        dynamic targetRange = GetScopeRange(scope);
+        int converted = 0;
+        foreach (dynamic targetRange in GetScopeRanges(scope))
+        {
+            converted += ConvertRangeInPlace(targetRange, direction, includeOle, includeSvg, includeOmml);
+        }
+
+        return converted;
+    }
+
+    private int ConvertRangeInPlace(dynamic targetRange, ConversionDirection direction, bool includeOle, bool includeSvg, bool includeOmml)
+    {
         int converted = 0;
 
         if (direction == ConversionDirection.MathTypeToOmml)
@@ -540,6 +557,23 @@ public sealed class WordComBridge
                 }
             }
         }
+        else if (direction == ConversionDirection.OmmlToMathTypeOle && includeOmml)
+        {
+            dynamic omaths = targetRange.OMaths;
+            int count = (int)omaths.Count;
+            for (int i = count; i >= 1; i--)
+            {
+                dynamic omath = omaths.Item(i);
+                dynamic eqRange = omath.Range;
+                string flatOpc = (string)eqRange.WordOpenXML;
+                string oleFlatOpc = _converter.ConvertOmmlToMathTypeOleFlatOpc(flatOpc);
+                if (!string.IsNullOrWhiteSpace(oleFlatOpc))
+                {
+                    eqRange.InsertXML(oleFlatOpc);
+                    converted++;
+                }
+            }
+        }
         else if (direction == ConversionDirection.OmmlToMathTypeSvg && includeOmml)
         {
             dynamic omaths = targetRange.OMaths;
@@ -571,6 +605,49 @@ public sealed class WordComBridge
 
         var para = new XElement(FlatOpcPackageHelper.MNs + "oMathPara", inner);
         return FlatOpcPackageHelper.WrapOmmlForInsertXml(para.ToString(SaveOptions.DisableFormatting));
+    }
+
+    private IEnumerable<dynamic> GetScopeRanges(ScanScope scope)
+    {
+        if (scope == ScanScope.SelectedSection)
+        {
+            yield return _application.Selection.Range;
+            yield break;
+        }
+
+        dynamic doc = _application.ActiveDocument;
+        dynamic? stories = null;
+        try
+        {
+            stories = doc.StoryRanges;
+        }
+        catch
+        {
+            // Fallback for minimal mocks without StoryRanges
+        }
+
+        if (stories is null)
+        {
+            yield return doc.Content;
+            yield break;
+        }
+
+        foreach (dynamic st in stories)
+        {
+            dynamic? curStory = st;
+            while (curStory is not null)
+            {
+                yield return curStory;
+                try
+                {
+                    curStory = curStory.NextStoryRange;
+                }
+                catch
+                {
+                    curStory = null;
+                }
+            }
+        }
     }
 
     private dynamic GetScopeRange(ScanScope scope)

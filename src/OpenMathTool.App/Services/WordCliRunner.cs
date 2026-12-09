@@ -21,16 +21,21 @@ public static class WordCliRunner
 
     public static int Run(string[] args)
     {
-        if (args.Length < 2)
+        if (args.Length == 0)
             return 1;
 
-        var command = args[1].ToLowerInvariant();
+        int cmdIdx = string.Equals(args[0], "--cli", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        if (cmdIdx >= args.Length)
+            return 1;
+
+        var command = args[cmdIdx].ToLowerInvariant();
         string? inPath = null;
         string? outPath = null;
         string mode = "mtef2omml";
         bool display = false;
 
-        for (int i = 2; i < args.Length; i++)
+        var positional = new List<string>();
+        for (int i = cmdIdx + 1; i < args.Length; i++)
         {
             switch (args[i].ToLowerInvariant())
             {
@@ -46,7 +51,25 @@ public static class WordCliRunner
                 case "--display":
                     display = true;
                     break;
+                default:
+                    positional.Add(args[i]);
+                    break;
             }
+        }
+
+        // Support positional args:
+        //   convert-xml <mode> <inPath> <outPath>
+        //   <cmd> <inPath> <outPath>
+        if (command == "convert-xml" && positional.Count >= 3 && inPath is null && outPath is null)
+        {
+            mode = positional[0].ToLowerInvariant();
+            inPath = positional[1];
+            outPath = positional[2];
+        }
+        else if (positional.Count >= 2 && inPath is null && outPath is null)
+        {
+            inPath = positional[0];
+            outPath = positional[1];
         }
 
         if (string.IsNullOrWhiteSpace(inPath) || !File.Exists(inPath) || string.IsNullOrWhiteSpace(outPath))
@@ -269,14 +292,34 @@ public static class WordCliRunner
         return doc.ToString(SaveOptions.DisableFormatting);
     }
 
-    private static string ConvertWordOpenXml(string xml, string mode, out int convertedCount)
+    public static string ConvertWordOpenXml(string xml, string mode, out int convertedCount)
     {
         convertedCount = 0;
         var doc = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
 
+        if (mode is "omml2mtef" or "omml-to-mathtype" or "omml2mathtype")
+        {
+            var omath = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "oMath");
+            if (omath is null)
+                return xml;
+
+            bool isDisplay = omath.Parent?.Name.LocalName == "oMathPara";
+            if (!isDisplay)
+            {
+                var p = omath.Ancestors().FirstOrDefault(a => a.Name.LocalName == "p");
+                var jc = p?.Elements().FirstOrDefault(e => e.Name.LocalName == "pPr")
+                    ?.Elements().FirstOrDefault(e => e.Name.LocalName == "jc")
+                    ?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value;
+                isDisplay = string.Equals(jc, "center", StringComparison.OrdinalIgnoreCase);
+            }
+
+            var ast = OmmlConverter.FromOmmlElement(omath);
+            convertedCount = 1;
+            return WrapMathTypeOleInWordDocument(ast, isDisplay);
+        }
+
         if (mode == "omml2svg")
         {
-            // Convert <m:oMath> to SVG metadata comment or keep intact if not requested
             return doc.ToString(SaveOptions.DisableFormatting);
         }
 

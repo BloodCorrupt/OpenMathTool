@@ -319,24 +319,19 @@ public static class OmmlConverter
         if (rPr.HasElements)
             r.Add(rPr);
 
-        if (!string.IsNullOrWhiteSpace(fontFamily) || fontSizePt.HasValue)
+        string effectiveFont = string.IsNullOrWhiteSpace(fontFamily) ? "Cambria Math" : fontFamily;
+        var wRPr = new XElement(WordNs + "rPr",
+            new XElement(WordNs + "rFonts",
+                new XAttribute(WordNs + "ascii", effectiveFont),
+                new XAttribute(WordNs + "hAnsi", effectiveFont),
+                new XAttribute(WordNs + "cs", effectiveFont)));
+        if (fontSizePt.HasValue)
         {
-            var wRPr = new XElement(WordNs + "rPr");
-            if (!string.IsNullOrWhiteSpace(fontFamily))
-            {
-                wRPr.Add(new XElement(WordNs + "rFonts",
-                    new XAttribute(WordNs + "ascii", fontFamily),
-                    new XAttribute(WordNs + "hAnsi", fontFamily),
-                    new XAttribute(WordNs + "cs", fontFamily)));
-            }
-            if (fontSizePt.HasValue)
-            {
-                string halfPts = ((int)Math.Round(fontSizePt.Value * 2)).ToString();
-                wRPr.Add(new XElement(WordNs + "sz", new XAttribute(WordNs + "val", halfPts)));
-                wRPr.Add(new XElement(WordNs + "szCs", new XAttribute(WordNs + "val", halfPts)));
-            }
-            r.Add(wRPr);
+            string halfPts = ((int)Math.Round(fontSizePt.Value * 2)).ToString();
+            wRPr.Add(new XElement(WordNs + "sz", new XAttribute(WordNs + "val", halfPts)));
+            wRPr.Add(new XElement(WordNs + "szCs", new XAttribute(WordNs + "val", halfPts)));
         }
+        r.Add(wRPr);
 
         var t = new XElement(MathNs + "t", text);
         if (isPlainText || (text.Length > 0 && (char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]) || text.Contains("  ", StringComparison.Ordinal))))
@@ -546,6 +541,8 @@ public static class OmmlConverter
         string? fontFamily = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "cs")?.Value
                           ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "ascii")?.Value
                           ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "hAnsi")?.Value;
+        if (string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase))
+            fontFamily = null;
 
         double? fontSizePt = null;
         var szVal = wRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "sz")

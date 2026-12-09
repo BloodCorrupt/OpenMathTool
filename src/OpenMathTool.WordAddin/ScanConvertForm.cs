@@ -19,6 +19,7 @@ public sealed class ScanConvertForm : Form
     private readonly CheckBox _chkOmml;
 
     private readonly RadioButton _rbToOmml;
+    private readonly RadioButton _rbToOle;
     private readonly RadioButton _rbToSvg;
 
     private readonly Label _lblStatus;
@@ -30,7 +31,7 @@ public sealed class ScanConvertForm : Form
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
         Text = "Open Math Tool — Scan & Convert";
-        ClientSize = new Size(460, 360);
+        ClientSize = new Size(460, 392);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -92,7 +93,7 @@ public sealed class ScanConvertForm : Form
         {
             Text = "Conversion",
             Location = new Point(14, 198),
-            Size = new Size(432, 84)
+            Size = new Size(432, 112)
         };
         _rbToOmml = new RadioButton
         {
@@ -101,25 +102,31 @@ public sealed class ScanConvertForm : Form
             AutoSize = true,
             Checked = true
         };
-        _rbToSvg = new RadioButton
+        _rbToOle = new RadioButton
         {
-            Text = "Word OMML Equation  \u2192  MathType-embedded SVG",
+            Text = "Word OMML Equation  \u2192  MathType OLE (Equation.DSMT4)",
             Location = new Point(16, 52),
             AutoSize = true
         };
-        grpConvert.Controls.AddRange([_rbToOmml, _rbToSvg]);
+        _rbToSvg = new RadioButton
+        {
+            Text = "Word OMML Equation  \u2192  MathType-embedded SVG",
+            Location = new Point(16, 80),
+            AutoSize = true
+        };
+        grpConvert.Controls.AddRange([_rbToOmml, _rbToOle, _rbToSvg]);
 
         _lblStatus = new Label
         {
             Text = "Ready.",
-            Location = new Point(16, 292),
+            Location = new Point(16, 320),
             Size = new Size(428, 22)
         };
 
         _btnScan = new Button
         {
             Text = "Re-Scan",
-            Location = new Point(14, 320),
+            Location = new Point(14, 348),
             Size = new Size(92, 30)
         };
         _btnScan.Click += (_, _) => RefreshScan();
@@ -127,7 +134,7 @@ public sealed class ScanConvertForm : Form
         _btnConvert = new Button
         {
             Text = "Convert",
-            Location = new Point(256, 320),
+            Location = new Point(256, 348),
             Size = new Size(92, 30)
         };
         _btnConvert.Click += OnConvertClick;
@@ -135,7 +142,7 @@ public sealed class ScanConvertForm : Form
         var btnClose = new Button
         {
             Text = "Close",
-            Location = new Point(354, 320),
+            Location = new Point(354, 348),
             Size = new Size(92, 30),
             DialogResult = DialogResult.Cancel
         };
@@ -172,7 +179,9 @@ public sealed class ScanConvertForm : Form
         {
             var direction = _rbToOmml.Checked
                 ? ConversionDirection.MathTypeToOmml
-                : ConversionDirection.OmmlToMathTypeSvg;
+                : _rbToOle.Checked
+                    ? ConversionDirection.OmmlToMathTypeOle
+                    : ConversionDirection.OmmlToMathTypeSvg;
 
             int converted = _bridge.ConvertEquations(
                 CurrentScope,

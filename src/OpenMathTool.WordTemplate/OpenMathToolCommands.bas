@@ -355,41 +355,27 @@ Public Sub OnFormatEquations(control As IRibbonControl)
     OnOpenEditor control
 End Sub
 
-Public Sub OnConvertEquations(control As IRibbonControl)
-    Dim exe As String
-    exe = EnsureExeFound()
-    If Len(exe) = 0 Then Exit Sub
-    If Documents.Count = 0 Then Exit Sub
+Private Function IsMathTypeOleShape(ByVal shp As InlineShape) As Boolean
+    On Error GoTo NotMt
+    If shp Is Nothing Then Exit Function
+    If shp.Type <> wdInlineShapeEmbeddedOLEObject Then Exit Function
+    Dim progId As String
+    progId = shp.OLEFormat.ProgID
+    IsMathTypeOleShape = (Left$(LCase$(Trim$(progId)), 8) = "equation")
+    Exit Function
+NotMt:
+    IsMathTypeOleShape = False
+End Function
 
-    Dim choice As VbMsgBoxResult
-    Dim useSelection As Boolean
-    If Selection.Type <> wdSelectionIP Then
-        choice = MsgBox("Convert equations in the SELECTED SECTION only?" & vbCrLf & _
-                        "Yes = Selected Section" & vbCrLf & _
-                        "No = Whole Document", vbYesNoCancel + vbQuestion, "Open Math Tool - Convert Equations")
-        If choice = vbCancel Then Exit Sub
-        useSelection = (choice = vbYes)
-    Else
-        choice = MsgBox("Scan WHOLE DOCUMENT and convert MathType OLE/SVG equations to Word OMML equations?", _
-                        vbYesNo + vbQuestion, "Open Math Tool - Convert Equations")
-        If choice <> vbYes Then Exit Sub
-        useSelection = False
-    End If
-
+Private Function ConvertSingleRangeXml(ByVal exe As String, ByVal eqRange As Range, ByVal mode As String) As Boolean
     Dim inFile As String, outFile As String
     inFile = GetTempFile(".xml")
     outFile = GetTempFile(".xml")
 
-    Dim targetRange As Range
-    If useSelection Then
-        Set targetRange = Selection.Range
-    Else
-        Set targetRange = ActiveDocument.Content
-    End If
-
-    WriteUtf8Text inFile, targetRange.WordOpenXML
+    On Error GoTo Cleanup
+    WriteUtf8Text inFile, eqRange.WordOpenXML
     Dim cmd As String
-    cmd = """" & exe & """ --cli convert-xml --in """ & inFile & """ --out """ & outFile & """ --mode mtef2omml"
+    cmd = """" & exe & """ --cli convert-xml " & mode & " """ & inFile & """ """ & outFile & """"
     RunAndWait cmd, 0
 
     Dim fso As Object
@@ -398,14 +384,127 @@ Public Sub OnConvertEquations(control As IRibbonControl)
         Dim xmlOut As String
         xmlOut = ReadUtf8Text(outFile)
         If Len(Trim$(xmlOut)) > 0 Then
-            targetRange.Delete
-            targetRange.InsertXML xmlOut
-            MsgBox "Conversion complete!", vbInformation, "Open Math Tool"
+            eqRange.InsertXML xmlOut
+            ConvertSingleRangeXml = True
         End If
     End If
 
+Cleanup:
     DeleteIfExists inFile
     DeleteIfExists outFile
+End Function
+
+Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range, ByVal mode As String) As Long
+    Dim count As Long
+    Dim i As Long
+    Dim eqRange As Range
+
+    If mode = "omml2mtef" Then
+        Dim omCount As Long
+        On Error Resume Next
+        omCount = scope.OMaths.Count
+        On Error GoTo 0
+        For i = omCount To 1 Step -1
+            Set eqRange = scope.OMaths(i).Range
+            If ConvertSingleRangeXml(exe, eqRange, mode) Then
+                count = count + 1
+            End If
+        Next i
+    ElseIf mode = "mtef2omml" Then
+        Dim shpCount As Long
+        On Error Resume Next
+        shpCount = scope.InlineShapes.Count
+        On Error GoTo 0
+        For i = shpCount To 1 Step -1
+            Dim shp As InlineShape
+            Set shp = scope.InlineShapes(i)
+            If IsMathTypeOleShape(shp) Then
+                Set eqRange = shp.Range
+                If ConvertSingleRangeXml(exe, eqRange, mode) Then
+                    count = count + 1
+                End If
+            End If
+        Next i
+    End If
+
+    ConvertRangeEquations = count
+End Function
+
+Private Sub ConvertEquationsWithMode(ByVal mode As String, ByVal wholeDocument As Boolean)
+    Dim exe As String
+    exe = EnsureExeFound()
+    If Len(exe) = 0 Then Exit Sub
+    If Documents.Count = 0 Then
+        MsgBox "Please open a Word document first.", vbInformation, "Open Math Tool"
+        Exit Sub
+    End If
+
+    Dim total As Long
+    total = 0
+
+    If wholeDocument Then
+        Dim st As Range
+        For Each st In ActiveDocument.StoryRanges
+            Dim curStory As Range
+            Set curStory = st
+            Do While Not curStory Is Nothing
+                total = total + ConvertRangeEquations(exe, curStory, mode)
+                On Error Resume Next
+                Set curStory = curStory.NextStoryRange
+                If Err.Number <> 0 Then
+                    Set curStory = Nothing
+                    Err.Clear
+                End If
+                On Error GoTo 0
+            Loop
+        Next st
+    Else
+        total = ConvertRangeEquations(exe, Selection.Range, mode)
+    End If
+
+    MsgBox "Converted " & total & " equation(s).", vbInformation, "Open Math Tool"
+End Sub
+
+Public Sub OnConvertOmmlToMathTypeSelection(Optional control As IRibbonControl = Nothing)
+    ConvertEquationsWithMode "omml2mtef", False
+End Sub
+
+Public Sub OnConvertOmmlToMathTypeDocument(Optional control As IRibbonControl = Nothing)
+    ConvertEquationsWithMode "omml2mtef", True
+End Sub
+
+Public Sub OnConvertMathTypeToOmmlSelection(Optional control As IRibbonControl = Nothing)
+    ConvertEquationsWithMode "mtef2omml", False
+End Sub
+
+Public Sub OnConvertMathTypeToOmmlDocument(Optional control As IRibbonControl = Nothing)
+    ConvertEquationsWithMode "mtef2omml", True
+End Sub
+
+Public Sub OnConvertEquations(control As IRibbonControl)
+    If Documents.Count = 0 Then Exit Sub
+
+    Dim dirChoice As VbMsgBoxResult
+    dirChoice = MsgBox("Yes = MathType OLE -> Word OMML" & vbCrLf & _
+                       "No = Word OMML -> MathType OLE", vbYesNoCancel + vbQuestion, "Open Math Tool - Convert Equations")
+    If dirChoice = vbCancel Then Exit Sub
+
+    Dim mode As String
+    mode = IIf(dirChoice = vbYes, "mtef2omml", "omml2mtef")
+
+    Dim wholeDoc As Boolean
+    If Selection.Type <> wdSelectionIP Then
+        Dim scopeChoice As VbMsgBoxResult
+        scopeChoice = MsgBox("Convert equations in the SELECTED SECTION only?" & vbCrLf & _
+                             "Yes = Selection" & vbCrLf & _
+                             "No = Whole Document", vbYesNoCancel + vbQuestion, "Open Math Tool - Convert Equations")
+        If scopeChoice = vbCancel Then Exit Sub
+        wholeDoc = (scopeChoice = vbNo)
+    Else
+        wholeDoc = True
+    End If
+
+    ConvertEquationsWithMode mode, wholeDoc
 End Sub
 
 Public Sub OnExportEquations(control As IRibbonControl)

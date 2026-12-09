@@ -53,6 +53,10 @@ public sealed class CoreEquationConverterTests
         Assert.Contains("OnInsertRightNumbered", xml);
         Assert.Contains("OnEditSelected", xml);
         Assert.Contains("OnScanAndConvert", xml);
+        Assert.Contains("OnConvertOmmlToMathTypeSelection", xml);
+        Assert.Contains("OnConvertOmmlToMathTypeDocument", xml);
+        Assert.Contains("OnConvertMathTypeToOmmlSelection", xml);
+        Assert.Contains("OnConvertMathTypeToOmmlDocument", xml);
         Assert.Contains("OnToggleTex", xml);
         Assert.Contains("chkPreferOpenMathToolOnDoubleClick", xml);
         Assert.Contains("GetPreferOpenMathTool", xml);

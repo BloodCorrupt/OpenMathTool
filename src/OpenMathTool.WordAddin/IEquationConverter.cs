@@ -6,6 +6,7 @@ namespace OpenMathTool.WordAddin;
 public enum ConversionDirection
 {
     MathTypeToOmml,
+    OmmlToMathTypeOle,
     OmmlToMathTypeSvg
 }
 
@@ -31,4 +32,5 @@ public interface IEquationConverter
     string ConvertLatexToOmml(string latex);
     string ConvertOmmlToLatex(string ommlXml);
     string ConvertOmmlToMathMl(string ommlXml);
+    string ConvertOmmlToMathTypeOleFlatOpc(string ommlOrFlatOpcXml);
 }

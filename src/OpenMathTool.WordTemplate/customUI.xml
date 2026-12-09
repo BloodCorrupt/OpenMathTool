@@ -86,13 +86,30 @@
                   size="normal"
                   imageMso="FontColorPicker"
                   onAction="OnFormatEquations" />
-          <button id="BtnConvertEqs"
-                  label="Convert Equations"
-                  size="normal"
-                  imageMso="ConvertTextToTable"
-                  screentip="Convert Equations"
-                  supertip="Scan whole document or selection and convert MathType OLE/SVG to Word OMML."
-                  onAction="OnConvertEquations" />
+          <menu id="mnuConvertEquations"
+                label="Convert Equations"
+                size="large"
+                imageMso="ConvertTextToTable"
+                screentip="Convert Equations"
+                supertip="Convert between Word OMML equations and MathType OLE equations across Selection or Whole Document.">
+            <button id="BtnConvertOmmlToMtSel"
+                    label="OMML -&gt; MathType (Selection)"
+                    imageMso="ConvertTextToTable"
+                    onAction="OnConvertOmmlToMathTypeSelection" />
+            <button id="BtnConvertOmmlToMtDoc"
+                    label="OMML -&gt; MathType (Whole Document)"
+                    imageMso="ConvertTextToTable"
+                    onAction="OnConvertOmmlToMathTypeDocument" />
+            <menuSeparator id="SepConvertEq1" />
+            <button id="BtnConvertMtToOmmlSel"
+                    label="MathType -&gt; OMML (Selection)"
+                    imageMso="ConvertTextToTable"
+                    onAction="OnConvertMathTypeToOmmlSelection" />
+            <button id="BtnConvertMtToOmmlDoc"
+                    label="MathType -&gt; OMML (Whole Document)"
+                    imageMso="ConvertTextToTable"
+                    onAction="OnConvertMathTypeToOmmlDocument" />
+          </menu>
         </group>
 
         <group id="PublishGroup" label="Publish">

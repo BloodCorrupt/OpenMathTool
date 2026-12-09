@@ -49,4 +49,10 @@ public sealed class CoreEquationConverter : IEquationConverter
         var ast = OmmlConverter.FromOmml(ommlXml);
         return MathMlConverter.ToMathMl(ast);
     }
+
+    public string ConvertOmmlToMathTypeOleFlatOpc(string ommlOrFlatOpcXml)
+    {
+        string wrapped = FlatOpcPackageHelper.WrapOmmlForInsertXml(ommlOrFlatOpcXml);
+        return AppLauncher.RunCliConvertXml("omml2mtef", wrapped);
+    }
 }
