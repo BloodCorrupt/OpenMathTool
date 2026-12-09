@@ -221,6 +221,71 @@ public class MtefTests
         Assert.Equal(ast, roundTrippedAst);
     }
 
+    [Fact]
+    public void Omml_ParseRun_IgnoresComplexScriptFallbackOnLatinMath()
+    {
+        string omml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Arial"/></w:rPr>
+                <m:t>x</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="SolaimanLipi"/></w:rPr>
+                <m:t>ফবঃ</m:t>
+              </m:r>
+            </m:oMath>
+            """;
+
+        var row = Assert.IsType<MathRowNode>(OmmlConverter.FromOmml(omml));
+        var latin = Assert.IsType<MathIdentifierNode>(row.Children[0]);
+        var bangla = Assert.IsType<MathIdentifierNode>(row.Children[1]);
+
+        Assert.Null(latin.FontFamily);
+        Assert.Equal("SolaimanLipi", bangla.FontFamily);
+    }
+
+    [Fact]
+    public void FontPinning_MixedBanglaSutonnyAndEnglish_RoundTripsWithoutPollution()
+    {
+        string omml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="SolaimanLipi"/></w:rPr>
+                <m:t>ফবঃ</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ" w:cs="Calibri"/></w:rPr>
+                <m:t>det</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Calibri"/></w:rPr>
+                <m:t>a</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Calibri"/></w:rPr>
+                <m:t>=</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Calibri"/></w:rPr>
+                <m:t>b</m:t>
+              </m:r>
+            </m:oMath>
+            """;
+
+        var ast = OmmlConverter.FromOmml(omml);
+        byte[] mtef = MtefConverter.ToBytes(ast);
+        var roundTripped = MtefConverter.FromBytes(mtef);
+        string outOmml = OmmlConverter.ToOmml(roundTripped);
+
+        Assert.Contains("w:ascii=\"SolaimanLipi\"", outOmml);
+        Assert.Contains("w:ascii=\"SutonnyMJ\"", outOmml);
+        Assert.Contains("w:ascii=\"Cambria Math\"", outOmml);
+        Assert.DoesNotContain("Calibri", outOmml);
+    }
+
     internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)
     {
         // 512-byte sectors:

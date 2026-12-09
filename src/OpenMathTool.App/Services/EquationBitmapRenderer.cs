@@ -342,6 +342,29 @@ public static class EquationBitmapRenderer
                 return;
             path.Flatten(null, 0.15f);
 
+            var polygons = new List<PointF[]>();
+            var pts = path.PathPoints;
+            var types = path.PathTypes;
+            int start = 0;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                bool isEnd = (types[i] & 0x80) != 0 || i == pts.Length - 1 || (i + 1 < pts.Length && (types[i + 1] & 0x07) == 0);
+                if (!isEnd)
+                    continue;
+
+                int count = i - start + 1;
+                if (count >= 3)
+                {
+                    var poly = new PointF[count];
+                    Array.Copy(pts, start, poly, 0, count);
+                    polygons.Add(poly);
+                }
+                start = i + 1;
+            }
+
+            if (polygons.Count == 0)
+                return;
+
             ushort brushIdx = AllocObject();
             AddRecord(0x02FC, (ushort)0, (uint)0x00000000, (ushort)0); // META_CREATEBRUSHINDIRECT(BS_SOLID, black)
             AddRecord(0x012D, brushIdx);
@@ -350,29 +373,26 @@ public static class EquationBitmapRenderer
             AddRecord(0x012D, penIdx);
             try
             {
-                var pts = path.PathPoints;
-                var types = path.PathTypes;
-                int start = 0;
-                for (int i = 0; i < pts.Length; i++)
+                AddRecord(0x0106, (ushort)1); // META_SETPOLYFILLMODE(ALTERNATE)
+                int totalPts = polygons.Sum(p => p.Length);
+                var polyBytes = new byte[2 + polygons.Count * 2 + totalPts * 4];
+                BitConverter.GetBytes((ushort)polygons.Count).CopyTo(polyBytes, 0);
+                int offset = 2;
+                foreach (var poly in polygons)
                 {
-                    bool isEnd = (types[i] & 0x80) != 0 || i == pts.Length - 1 || (i + 1 < pts.Length && (types[i + 1] & 0x07) == 0);
-                    if (!isEnd)
-                        continue;
-
-                    int count = i - start + 1;
-                    if (count >= 3)
-                    {
-                        var polyBytes = new byte[2 + count * 4];
-                        BitConverter.GetBytes((short)count).CopyTo(polyBytes, 0);
-                        for (int k = 0; k < count; k++)
-                        {
-                            BitConverter.GetBytes(ToUnit(pts[start + k].X)).CopyTo(polyBytes, 2 + k * 4);
-                            BitConverter.GetBytes(ToUnit(pts[start + k].Y)).CopyTo(polyBytes, 4 + k * 4);
-                        }
-                        AddRecord(0x0324, polyBytes); // META_POLYGON
-                    }
-                    start = i + 1;
+                    BitConverter.GetBytes((ushort)poly.Length).CopyTo(polyBytes, offset);
+                    offset += 2;
                 }
+                foreach (var poly in polygons)
+                {
+                    for (int k = 0; k < poly.Length; k++)
+                    {
+                        BitConverter.GetBytes(ToUnit(poly[k].X)).CopyTo(polyBytes, offset);
+                        BitConverter.GetBytes(ToUnit(poly[k].Y)).CopyTo(polyBytes, offset + 2);
+                        offset += 4;
+                    }
+                }
+                AddRecord(0x0538, polyBytes); // META_POLYPOLYGON
             }
             finally
             {
@@ -935,7 +955,7 @@ public static class EquationBitmapRenderer
 
     private static double GetSiblingGap(MathNode prev, MathNode next, double fontSizePt)
     {
-        if (prev is MathIdentifierNode { Variant: MathVariant.Normal, Text.Length: > 1 } &&
+        if (prev is (MathIdentifierNode { Variant: MathVariant.Normal, Text.Length: > 1 } or MathTextNode) &&
             next is MathFenceNode or MathMatrixNode)
             return fontSizePt * 0.14;
 
@@ -1039,8 +1059,12 @@ public static class EquationBitmapRenderer
         if (string.IsNullOrEmpty(text))
             return new LayoutBox(2.0, fontSizePt * 0.8, fontSizePt * 0.2, (_, _, _) => { });
 
-        if (string.Equals(fontFamily, "Times New Roman", StringComparison.OrdinalIgnoreCase) &&
-            text.Any(c => c is >= '\u0980' and <= '\u09FF'))
+        if (text.Any(c => c is >= '\u0980' and <= '\u09FF') &&
+            (string.IsNullOrWhiteSpace(fontFamily) ||
+             string.Equals(fontFamily, "Times New Roman", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Calibri", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(fontFamily, "Arial", StringComparison.OrdinalIgnoreCase)))
         {
             fontFamily = "Nirmala UI";
         }

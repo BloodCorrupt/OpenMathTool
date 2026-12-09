@@ -538,11 +538,9 @@ public static class OmmlConverter
 
         var wRPr = el.Elements().FirstOrDefault(c => c.Name == WordNs + "rPr");
         var rFonts = wRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "rFonts");
-        string? fontFamily = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "cs")?.Value
-                          ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "ascii")?.Value
-                          ?? rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "hAnsi")?.Value;
-        if (string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase))
-            fontFamily = null;
+        string? csFont = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "cs")?.Value;
+        string? asciiFont = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "ascii")?.Value;
+        string? hAnsiFont = rFonts?.Attributes().FirstOrDefault(a => a.Name.LocalName == "hAnsi")?.Value;
 
         double? fontSizePt = null;
         var szVal = wRPr?.Elements().FirstOrDefault(c => c.Name.LocalName == "sz")
@@ -558,6 +556,48 @@ public static class OmmlConverter
             _ => MathVariant.Italic
         };
 
+        bool hasComplex = text.Any(IsComplexScriptChar);
+        bool hasNonComplex = text.Any(c => !char.IsWhiteSpace(c) && !IsComplexScriptChar(c));
+
+        if (hasComplex && hasNonComplex &&
+            !string.Equals(csFont, asciiFont, StringComparison.OrdinalIgnoreCase))
+        {
+            var chunks = new List<MathNode>();
+            int i = 0;
+            while (i < text.Length)
+            {
+                bool chunkComplex = IsComplexScriptChar(text[i]);
+                int start = i;
+                while (i < text.Length && (char.IsWhiteSpace(text[i]) || IsComplexScriptChar(text[i]) == chunkComplex))
+                    i++;
+                string part = text[start..i];
+                string? partFont = NormalizeDefaultFont(chunkComplex ? csFont ?? hAnsiFont ?? asciiFont : asciiFont ?? hAnsiFont ?? csFont);
+                chunks.Add(BuildRunNode(part, isNor, sty, variant, partFont, fontSizePt));
+            }
+            return chunks.Count == 1 ? chunks[0] : new MathRowNode(chunks);
+        }
+
+        string? fontFamily = NormalizeDefaultFont(
+            hasComplex
+                ? csFont ?? hAnsiFont ?? asciiFont
+                : asciiFont ?? hAnsiFont ?? csFont);
+
+        return BuildRunNode(text, isNor, sty, variant, fontFamily, fontSizePt);
+    }
+
+    private static bool IsComplexScriptChar(char c) => c is >= '\u0590' and <= '\u0FFF';
+
+    private static string? NormalizeDefaultFont(string? fontFamily)
+        => string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ? null : fontFamily;
+
+    private static MathNode BuildRunNode(
+        string text,
+        bool isNor,
+        string? sty,
+        MathVariant variant,
+        string? fontFamily,
+        double? fontSizePt)
+    {
         if (isNor)
             return new MathTextNode(text, sty is "b" or "bi", sty is "i" or "bi", FontFamily: fontFamily, FontSizePt: fontSizePt);
 
