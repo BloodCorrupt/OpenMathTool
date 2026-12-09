@@ -169,6 +169,58 @@ public class MtefTests
         Assert.Equal(ast, roundTripped);
     }
 
+    [Fact]
+    public void Omml_AlwaysEmitsCambriaMathRFonts_ByDefault()
+    {
+        var ast = MathNode.Row(MathNode.Id("x"), MathNode.Op("+"), MathNode.Num("1"));
+        string omml = OmmlConverter.ToOmml(ast);
+        Assert.Contains("w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\" w:cs=\"Cambria Math\"", omml);
+        Assert.Equal(ast, OmmlConverter.FromOmml(omml));
+    }
+
+    [Fact]
+    public void FontPinning_Omml_ToMtef_ToOmml_PreservesCustomFonts()
+    {
+        string inputOmml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/></w:rPr>
+                <m:t>a</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:cs="Cambria Math"/></w:rPr>
+                <m:t>+</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr><w:rFonts w:ascii="Nirmala UI" w:hAnsi="Nirmala UI" w:cs="Nirmala UI"/></w:rPr>
+                <m:t>b</m:t>
+              </m:r>
+            </m:oMath>
+            """;
+
+        var ast = OmmlConverter.FromOmml(inputOmml);
+        byte[] mtefBytes = MtefConverter.ToBytes(ast);
+        var stream = MtefReader.Read(mtefBytes);
+
+        var fontDefs = stream.Records.OfType<MtefFontDefRecord>().ToList();
+        Assert.Contains(fontDefs, f => f.Name == "Calibri");
+        Assert.Contains(fontDefs, f => f.Name == "Nirmala UI");
+
+        var line = Assert.Single(stream.Records.OfType<MtefLineRecord>());
+        var chars = line.Children.OfType<MtefCharRecord>().ToList();
+        Assert.Contains(chars, c => c.MtCode == 'a' && c.Typeface < 0);
+        Assert.Contains(chars, c => c.MtCode == 'b' && c.Typeface < 0);
+        Assert.Contains(chars, c => c.MtCode == '+' && c.Typeface > 0);
+
+        var roundTrippedAst = MtefConverter.FromBytes(mtefBytes);
+        string outputOmml = OmmlConverter.ToOmml(roundTrippedAst);
+        Assert.Contains("w:ascii=\"Calibri\"", outputOmml);
+        Assert.Contains("w:ascii=\"Nirmala UI\"", outputOmml);
+        Assert.Contains("w:ascii=\"Cambria Math\"", outputOmml);
+        Assert.Equal(ast, roundTrippedAst);
+    }
+
     internal static byte[] BuildMinimalOle2File(string streamName, byte[] payload)
     {
         // 512-byte sectors:

@@ -113,7 +113,7 @@ public static class MathMlConverter
 
         MathIdentifierNode id => CreateIdentifier(id, ns),
 
-        MathNumberNode num => new XElement(ns + "mn", num.Text),
+        MathNumberNode num => WithFontStyle(new XElement(ns + "mn", num.Text), num.FontFamily),
 
         MathOperatorNode op => CreateOperator(op, ns),
 
@@ -303,7 +303,7 @@ public static class MathMlConverter
         };
         if (mv is not null)
             el.SetAttributeValue("mathvariant", mv);
-        return el;
+        return WithFontStyle(el, id.FontFamily);
     }
 
     private static XElement CreateOperator(MathOperatorNode op, XNamespace ns)
@@ -313,7 +313,7 @@ public static class MathMlConverter
             el.SetAttributeValue("form", "prefix");
         else if (op.Form == OperatorForm.Postfix)
             el.SetAttributeValue("form", "postfix");
-        return el;
+        return WithFontStyle(el, op.FontFamily);
     }
 
     private static XElement CreateText(MathTextNode txt, XNamespace ns)
@@ -325,7 +325,27 @@ public static class MathMlConverter
             el.SetAttributeValue("mathvariant", "bold");
         else if (txt.IsItalic)
             el.SetAttributeValue("mathvariant", "italic");
+        return WithFontStyle(el, txt.FontFamily);
+    }
+
+    private static XElement WithFontStyle(XElement el, string? fontFamily)
+    {
+        if (!string.IsNullOrWhiteSpace(fontFamily))
+            el.SetAttributeValue("style", $"font-family:{fontFamily}");
         return el;
+    }
+
+    private static string? ParseFontStyle(XElement el)
+    {
+        var style = el.Attribute("style")?.Value;
+        if (string.IsNullOrWhiteSpace(style)) return null;
+        const string prefix = "font-family:";
+        int idx = style.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        string rest = style[(idx + prefix.Length)..];
+        int semi = rest.IndexOf(';');
+        string font = (semi >= 0 ? rest[..semi] : rest).Trim().Trim('\'', '"');
+        return string.IsNullOrWhiteSpace(font) ? null : font;
     }
 
     private static string SpaceToWidth(SpaceKind kind) => kind switch
@@ -414,10 +434,10 @@ public static class MathMlConverter
             }
 
             case "mi":
-                return new MathIdentifierNode(el.Value, ParseVariant(el.Attribute("mathvariant")?.Value));
+                return new MathIdentifierNode(el.Value, ParseVariant(el.Attribute("mathvariant")?.Value), FontFamily: ParseFontStyle(el));
 
             case "mn":
-                return new MathNumberNode(el.Value);
+                return new MathNumberNode(el.Value, FontFamily: ParseFontStyle(el));
 
             case "mo":
             {
@@ -427,13 +447,13 @@ public static class MathMlConverter
                     "postfix" => OperatorForm.Postfix,
                     _ => OperatorForm.Infix
                 };
-                return new MathOperatorNode(el.Value, form);
+                return new MathOperatorNode(el.Value, form, FontFamily: ParseFontStyle(el));
             }
 
             case "mtext":
             {
                 var mv = el.Attribute("mathvariant")?.Value;
-                return new MathTextNode(el.Value, mv is "bold" or "bold-italic", mv is "italic" or "bold-italic");
+                return new MathTextNode(el.Value, mv is "bold" or "bold-italic", mv is "italic" or "bold-italic", FontFamily: ParseFontStyle(el));
             }
 
             case "mspace":

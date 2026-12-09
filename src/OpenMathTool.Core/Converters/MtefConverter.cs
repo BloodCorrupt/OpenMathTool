@@ -69,7 +69,8 @@ public static class MtefConverter
     public static MathNode FromMtef(MtefStream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return ConvertRecordList(stream.Records);
+        var fontDefs = stream.Records.OfType<MtefFontDefRecord>().Select(f => f.Name).ToList();
+        return ConvertRecordList(stream.Records, fontDefs);
     }
 
     // Standard MathType 7.0 EQN_PREFS payload (8 sizes, 33 spaces, 12 styles -> fonts 1..4)
@@ -87,22 +88,102 @@ public static class MtefConverter
             ApplicationKey: "DSMT7",
             EquationOptions: 0);
 
+        var baseFonts = new List<string> { "Times New Roman", "Symbol", "Courier New", "MT Extra" };
         var records = new List<MtefRecord>
         {
             new MtefEncodingDefRecord("WinAllBasicCodePages"),
             new MtefFontDefRecord(5, "Times New Roman"),
             new MtefFontDefRecord(3, "Symbol"),
             new MtefFontDefRecord(5, "Courier New"),
-            new MtefFontDefRecord(4, "MT Extra"),
-            new MtefRawRecord((byte)MtefRecordType.EqnPrefs, DefaultEqnPrefsPayload),
-            new MtefSimpleRecord(MtefRecordType.Full),
-            ToLineRecord(node)
+            new MtefFontDefRecord(4, "MT Extra")
         };
+
+        var pinnedFonts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        CollectPinnedFonts(node, baseFonts, records, pinnedFonts);
+
+        records.Add(new MtefRawRecord((byte)MtefRecordType.EqnPrefs, DefaultEqnPrefsPayload));
+        records.Add(new MtefSimpleRecord(MtefRecordType.Full));
+        records.Add(ToLineRecord(node, pinnedFonts));
 
         return new MtefStream(header, records);
     }
 
-    private static MathNode ConvertRecordList(IReadOnlyList<MtefRecord> records)
+    private static void CollectPinnedFonts(
+        MathNode node,
+        List<string> baseFonts,
+        List<MtefRecord> records,
+        Dictionary<string, int> pinnedFonts)
+    {
+        void RegisterFont(string? fontFamily)
+        {
+            if (string.IsNullOrWhiteSpace(fontFamily) ||
+                string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ||
+                pinnedFonts.ContainsKey(fontFamily))
+                return;
+
+            int baseIdx = baseFonts.FindIndex(f => string.Equals(f, fontFamily, StringComparison.OrdinalIgnoreCase));
+            if (baseIdx >= 0)
+            {
+                pinnedFonts[fontFamily] = -(baseIdx + 1);
+                return;
+            }
+
+            baseFonts.Add(fontFamily);
+            records.Add(new MtefFontDefRecord(5, fontFamily));
+            pinnedFonts[fontFamily] = -baseFonts.Count;
+        }
+
+        switch (node)
+        {
+            case MathIdentifierNode id:
+                RegisterFont(id.FontFamily);
+                break;
+            case MathNumberNode num:
+                RegisterFont(num.FontFamily);
+                break;
+            case MathOperatorNode op:
+                RegisterFont(op.FontFamily);
+                break;
+            case MathTextNode txt:
+                RegisterFont(txt.FontFamily);
+                break;
+            case MathRowNode row:
+                foreach (var c in row.Children) CollectPinnedFonts(c, baseFonts, records, pinnedFonts);
+                break;
+            case MathFractionNode frac:
+                CollectPinnedFonts(frac.Numerator, baseFonts, records, pinnedFonts);
+                CollectPinnedFonts(frac.Denominator, baseFonts, records, pinnedFonts);
+                break;
+            case MathRadicalNode rad:
+                CollectPinnedFonts(rad.Radicand, baseFonts, records, pinnedFonts);
+                if (rad.Index is not null) CollectPinnedFonts(rad.Index, baseFonts, records, pinnedFonts);
+                break;
+            case MathScriptNode sc:
+                CollectPinnedFonts(sc.Base, baseFonts, records, pinnedFonts);
+                if (sc.Subscript is not null) CollectPinnedFonts(sc.Subscript, baseFonts, records, pinnedFonts);
+                if (sc.Superscript is not null) CollectPinnedFonts(sc.Superscript, baseFonts, records, pinnedFonts);
+                break;
+            case MathLargeOpNode lop:
+                if (lop.LowerLimit is not null) CollectPinnedFonts(lop.LowerLimit, baseFonts, records, pinnedFonts);
+                if (lop.UpperLimit is not null) CollectPinnedFonts(lop.UpperLimit, baseFonts, records, pinnedFonts);
+                if (lop.Body is not null) CollectPinnedFonts(lop.Body, baseFonts, records, pinnedFonts);
+                break;
+            case MathMatrixNode mat:
+                foreach (var r in mat.Rows)
+                    foreach (var cell in r)
+                        CollectPinnedFonts(cell, baseFonts, records, pinnedFonts);
+                break;
+            case MathFenceNode fence:
+                CollectPinnedFonts(fence.Content, baseFonts, records, pinnedFonts);
+                break;
+            case MathAccentNode acc:
+                CollectPinnedFonts(acc.Base, baseFonts, records, pinnedFonts);
+                if (acc.Label is not null) CollectPinnedFonts(acc.Label, baseFonts, records, pinnedFonts);
+                break;
+        }
+    }
+
+    private static MathNode ConvertRecordList(IReadOnlyList<MtefRecord> records, IReadOnlyList<string> fontDefs)
     {
         var nodes = new List<MathNode>();
 
@@ -111,32 +192,32 @@ public static class MtefConverter
             switch (rec)
             {
                 case MtefLineRecord line:
-                    var lineNode = ConvertRecordList(line.Children);
+                    var lineNode = ConvertRecordList(line.Children, fontDefs);
                     if (lineNode is MathRowNode r && r.Children.Count == 0)
                         break;
                     nodes.Add(lineNode);
                     break;
 
                 case MtefCharRecord ch:
-                    nodes.Add(ConvertChar(ch));
+                    nodes.Add(ConvertChar(ch, fontDefs));
                     break;
 
                 case MtefTmplRecord tmpl:
-                    if (TryAttachScriptTemplate(tmpl, nodes))
+                    if (TryAttachScriptTemplate(tmpl, nodes, fontDefs))
                         break;
-                    nodes.Add(ConvertTmpl(tmpl));
+                    nodes.Add(ConvertTmpl(tmpl, fontDefs));
                     break;
 
                 case MtefPileRecord pile:
                     var pileRows = pile.Lines
                         .OfType<MtefLineRecord>()
-                        .Select(l => (IReadOnlyList<MathNode>)[ConvertRecordList(l.Children)])
+                        .Select(l => (IReadOnlyList<MathNode>)[ConvertRecordList(l.Children, fontDefs)])
                         .ToList();
                     nodes.Add(new MathMatrixNode(pileRows));
                     break;
 
                 case MtefMatrixRecord mat:
-                    nodes.Add(ConvertMatrix(mat));
+                    nodes.Add(ConvertMatrix(mat, fontDefs));
                     break;
             }
         }
@@ -149,12 +230,12 @@ public static class MtefConverter
         };
     }
 
-    private static bool TryAttachScriptTemplate(MtefTmplRecord tmpl, List<MathNode> nodes)
+    private static bool TryAttachScriptTemplate(MtefTmplRecord tmpl, List<MathNode> nodes, IReadOnlyList<string> fontDefs)
     {
         if (tmpl.Selector is not (TmplSub or TmplSup or TmplSubSup))
             return false;
 
-        var slots = tmpl.Slots.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children)).ToList();
+        var slots = tmpl.Slots.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children, fontDefs)).ToList();
         if (nodes.Count == 0)
             return false;
 
@@ -178,23 +259,31 @@ public static class MtefConverter
         return true;
     }
 
-    private static MathNode ConvertChar(MtefCharRecord ch)
+    private static MathNode ConvertChar(MtefCharRecord ch, IReadOnlyList<string> fontDefs)
     {
         char c = ch.MtCode is > 0 ? (char)ch.MtCode.Value : (char)(ch.FontPosition ?? 0);
         string text = c == '\0' ? "" : c.ToString();
 
+        string? fontFamily = null;
+        if (ch.Typeface < 0)
+        {
+            int idx = -ch.Typeface - 1;
+            if (idx >= 0 && idx < fontDefs.Count)
+                fontFamily = fontDefs[idx];
+        }
+
         MathNode node;
         if (text.Length == 1 && char.IsDigit(c))
         {
-            node = new MathNumberNode(text);
+            node = new MathNumberNode(text, FontFamily: fontFamily);
         }
         else if (text.Length == 1 && OperatorChars.Contains(c))
         {
-            node = new MathOperatorNode(text);
+            node = new MathOperatorNode(text, FontFamily: fontFamily);
         }
         else if (ch.Typeface == TfText)
         {
-            node = new MathTextNode(text);
+            node = new MathTextNode(text, FontFamily: fontFamily);
         }
         else
         {
@@ -204,7 +293,7 @@ public static class MtefConverter
                 TfVector => MathVariant.Bold,
                 _ => MathVariant.Italic
             };
-            node = new MathIdentifierNode(text, variant);
+            node = new MathIdentifierNode(text, variant, FontFamily: fontFamily);
         }
 
         foreach (var emb in ch.Embellishments)
@@ -226,9 +315,9 @@ public static class MtefConverter
         return node;
     }
 
-    private static MathNode ConvertTmpl(MtefTmplRecord tmpl)
+    private static MathNode ConvertTmpl(MtefTmplRecord tmpl, IReadOnlyList<string> fontDefs)
     {
-        var slots = tmpl.Slots.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children)).ToList();
+        var slots = tmpl.Slots.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children, fontDefs)).ToList();
         MathNode Slot(int idx) => idx < slots.Count ? slots[idx] : new MathRowNode();
         MathNode? OptSlot(int idx) => idx < slots.Count && !IsEmptyNode(slots[idx]) ? slots[idx] : null;
 
@@ -276,9 +365,9 @@ public static class MtefConverter
         };
     }
 
-    private static MathMatrixNode ConvertMatrix(MtefMatrixRecord mat)
+    private static MathMatrixNode ConvertMatrix(MtefMatrixRecord mat, IReadOnlyList<string> fontDefs)
     {
-        var slotLines = mat.Cells.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children)).ToList();
+        var slotLines = mat.Cells.OfType<MtefLineRecord>().Select(l => ConvertRecordList(l.Children, fontDefs)).ToList();
         var rows = new List<IReadOnlyList<MathNode>>(mat.Rows);
         int idx = 0;
         for (int r = 0; r < mat.Rows; r++)
@@ -298,49 +387,65 @@ public static class MtefConverter
         return new MathMatrixNode(rows, align);
     }
 
-    private static MtefLineRecord ToLineRecord(MathNode? node)
+    private static MtefLineRecord ToLineRecord(MathNode? node, IReadOnlyDictionary<string, int> pinnedFonts)
     {
         if (node is null || IsEmptyNode(node))
             return new MtefLineRecord(0x01, 0, 0, null, null, Array.Empty<MtefRecord>());
 
         var children = new List<MtefRecord>();
-        AppendAstNode(node, children);
+        AppendAstNode(node, children, pinnedFonts);
         return new MtefLineRecord(0x00, 0, 0, null, null, children);
     }
 
-    private static void AppendAstNode(MathNode node, List<MtefRecord> target)
+    private static void AppendAstNode(MathNode node, List<MtefRecord> target, IReadOnlyDictionary<string, int> pinnedFonts)
     {
         switch (node)
         {
             case MathRowNode row:
                 foreach (var child in row.Children)
-                    AppendAstNode(child, target);
+                    AppendAstNode(child, target, pinnedFonts);
                 break;
 
             case MathIdentifierNode id:
-                int tf = id.Variant switch
-                {
-                    MathVariant.Normal => TfFunction,
-                    MathVariant.Bold => TfVector,
-                    _ => TfVariable
-                };
+                int tf = !string.IsNullOrWhiteSpace(id.FontFamily) && pinnedFonts.TryGetValue(id.FontFamily, out int idPinned)
+                    ? idPinned
+                    : id.Variant switch
+                    {
+                        MathVariant.Normal => TfFunction,
+                        MathVariant.Bold => TfVector,
+                        _ => TfVariable
+                    };
                 foreach (char ch in id.Text)
                     target.Add(CreateCharRecord(tf, ch));
                 break;
 
             case MathNumberNode num:
+                int numTf = !string.IsNullOrWhiteSpace(num.FontFamily) && pinnedFonts.TryGetValue(num.FontFamily, out int numPinned)
+                    ? numPinned
+                    : TfNumber;
                 foreach (char ch in num.Text)
-                    target.Add(CreateCharRecord(TfNumber, ch));
+                    target.Add(CreateCharRecord(numTf, ch));
                 break;
 
             case MathOperatorNode op:
-                foreach (char ch in op.Text)
-                    target.Add(CreateOperatorCharRecord(ch));
+                if (!string.IsNullOrWhiteSpace(op.FontFamily) && pinnedFonts.TryGetValue(op.FontFamily, out int opPinned))
+                {
+                    foreach (char ch in op.Text)
+                        target.Add(CreateCharRecord(opPinned, ch));
+                }
+                else
+                {
+                    foreach (char ch in op.Text)
+                        target.Add(CreateOperatorCharRecord(ch));
+                }
                 break;
 
             case MathTextNode txt:
+                int txtTf = !string.IsNullOrWhiteSpace(txt.FontFamily) && pinnedFonts.TryGetValue(txt.FontFamily, out int txtPinned)
+                    ? txtPinned
+                    : TfText;
                 foreach (char ch in txt.Text)
-                    target.Add(CreateCharRecord(TfText, ch));
+                    target.Add(CreateCharRecord(txtTf, ch));
                 break;
 
             case MathSpaceNode:
@@ -350,30 +455,30 @@ public static class MtefConverter
             case MathFractionNode frac:
                 ushort fracVar = (ushort)((frac.IsBeveled ? 1 : 0) | (!frac.HasBar ? 2 : 0));
                 target.Add(new MtefTmplRecord(0, 0, 0, TmplFract, fracVar, 0,
-                    [ToLineRecord(frac.Numerator), ToLineRecord(frac.Denominator)]));
+                    [ToLineRecord(frac.Numerator, pinnedFonts), ToLineRecord(frac.Denominator, pinnedFonts)]));
                 break;
 
             case MathRadicalNode rad:
                 target.Add(new MtefTmplRecord(0, 0, 0, TmplRoot, (ushort)(rad.Index is not null ? 1 : 0), 0,
                     rad.Index is not null
-                        ? [ToLineRecord(rad.Radicand), ToLineRecord(rad.Index)]
-                        : [ToLineRecord(rad.Radicand)]));
+                        ? [ToLineRecord(rad.Radicand, pinnedFonts), ToLineRecord(rad.Index, pinnedFonts)]
+                        : [ToLineRecord(rad.Radicand, pinnedFonts)]));
                 break;
 
             case MathScriptNode script:
-                AppendAstNode(script.Base, target);
+                AppendAstNode(script.Base, target, pinnedFonts);
                 if (script.Subscript is not null && script.Superscript is not null)
                 {
                     target.Add(new MtefTmplRecord(0, 0, 0, TmplSubSup, 0, 0,
-                        [ToLineRecord(script.Subscript), ToLineRecord(script.Superscript)]));
+                        [ToLineRecord(script.Subscript, pinnedFonts), ToLineRecord(script.Superscript, pinnedFonts)]));
                 }
                 else if (script.Subscript is not null)
                 {
-                    target.Add(new MtefTmplRecord(0, 0, 0, TmplSub, 0, 0, [ToLineRecord(script.Subscript)]));
+                    target.Add(new MtefTmplRecord(0, 0, 0, TmplSub, 0, 0, [ToLineRecord(script.Subscript, pinnedFonts)]));
                 }
                 else if (script.Superscript is not null)
                 {
-                    target.Add(new MtefTmplRecord(0, 0, 0, TmplSup, 0, 0, [ToLineRecord(script.Superscript)]));
+                    target.Add(new MtefTmplRecord(0, 0, 0, TmplSup, 0, 0, [ToLineRecord(script.Superscript, pinnedFonts)]));
                 }
                 break;
 
@@ -389,7 +494,7 @@ public static class MtefConverter
                     _ => TmplInteg
                 };
                 target.Add(new MtefTmplRecord(0, 0, 0, sel, 0, 0,
-                    [ToLineRecord(op.Body), ToLineRecord(op.LowerLimit), ToLineRecord(op.UpperLimit)]));
+                    [ToLineRecord(op.Body, pinnedFonts), ToLineRecord(op.LowerLimit, pinnedFonts), ToLineRecord(op.UpperLimit, pinnedFonts)]));
                 break;
 
             case MathFenceNode fence:
@@ -407,7 +512,7 @@ public static class MtefConverter
                 ushort fenceVar = (ushort)(
                     (!string.IsNullOrEmpty(fence.OpenDelimiter) ? 0x0001 : 0) |
                     (!string.IsNullOrEmpty(fence.CloseDelimiter) ? 0x0002 : 0));
-                var fenceSlots = new List<MtefRecord> { ToLineRecord(fence.Content) };
+                var fenceSlots = new List<MtefRecord> { ToLineRecord(fence.Content, pinnedFonts) };
                 if (!string.IsNullOrEmpty(fence.OpenDelimiter))
                     fenceSlots.Add(new MtefCharRecord(0, 0, 0, TfExpand, fence.OpenDelimiter[0], null, Array.Empty<MtefEmbellRecord>()));
                 if (!string.IsNullOrEmpty(fence.CloseDelimiter))
@@ -427,7 +532,7 @@ public static class MtefConverter
                 var cells = new List<MtefRecord>(rows * cols);
                 foreach (var r in mat.Rows)
                     foreach (var cell in r)
-                        cells.Add(ToLineRecord(cell));
+                        cells.Add(ToLineRecord(cell, pinnedFonts));
 
                 target.Add(new MtefMatrixRecord(
                     0, 0, 0,
@@ -445,12 +550,12 @@ public static class MtefConverter
                 if (acc.Kind is AccentKind.OverBrace or AccentKind.UnderBrace)
                 {
                     target.Add(new MtefTmplRecord(0, 0, 0, TmplHBrace, (ushort)(acc.Kind == AccentKind.UnderBrace ? 1 : 0), 0,
-                        [ToLineRecord(acc.Base), ToLineRecord(acc.Label)]));
+                        [ToLineRecord(acc.Base, pinnedFonts), ToLineRecord(acc.Label, pinnedFonts)]));
                 }
                 else if (acc.Kind is AccentKind.Overline or AccentKind.Underline)
                 {
                     target.Add(new MtefTmplRecord(0, 0, 0, TmplUbar, (ushort)(acc.Kind == AccentKind.Underline ? 1 : 0), 0,
-                        [ToLineRecord(acc.Base)]));
+                        [ToLineRecord(acc.Base, pinnedFonts)]));
                 }
                 else
                 {
@@ -465,7 +570,7 @@ public static class MtefConverter
                         _ => 9
                     };
                     var temp = new List<MtefRecord>();
-                    AppendAstNode(acc.Base, temp);
+                    AppendAstNode(acc.Base, temp, pinnedFonts);
                     if (temp.Count == 1 && temp[0] is MtefCharRecord baseChar)
                     {
                         var embells = baseChar.Embellishments.Append(new MtefEmbellRecord(0, 0, 0, embCode)).ToArray();
