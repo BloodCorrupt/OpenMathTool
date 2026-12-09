@@ -18,7 +18,7 @@ public static class EquationBitmapRenderer
 
     private interface IRenderTarget
     {
-        void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth);
+        void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth, double boxHeight);
         void DrawLine(float x1, float y1, float x2, float y2, float thicknessPt);
         void DrawLines(PointF[] points, float thicknessPt);
         void DrawFenceDelim(string delim, double x, float width, float topY, float botY, float midY, float penWidthPt, double fontSizePt);
@@ -26,7 +26,7 @@ public static class EquationBitmapRenderer
 
     private sealed class GdiRenderTarget(Graphics g) : IRenderTarget
     {
-        public void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth)
+        public void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth, double boxHeight)
         {
             using var drawFont = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
             using var drawFmt = new StringFormat(StringFormat.GenericTypographic)
@@ -111,6 +111,17 @@ public static class EquationBitmapRenderer
             ['\u2211'] = 0xE5, // ∑
             ['\u220F'] = 0xD5, // ∏
             ['\u222B'] = 0xF2, // ∫
+            ['\u2220'] = 0xD0, // ∠
+            ['\u00B0'] = 0xB0, // °
+            ['\u2218'] = 0xB0, // ∘
+            ['\u22A5'] = 0x5E, // ⊥
+            ['\u2245'] = 0x40, // ≅
+            ['\u223C'] = 0x7E, // ∼
+            ['\u221D'] = 0xB5, // ∝
+            ['\u2234'] = 0x5C, // ∴
+            ['\u2032'] = 0xA2, // ′
+            ['\u2033'] = 0xB2, // ″
+            ['\u221A'] = 0xD6, // √
             ['\u03B1'] = 0x61, // α
             ['\u03B2'] = 0x62, // β
             ['\u03B3'] = 0x67, // γ
@@ -153,6 +164,7 @@ public static class EquationBitmapRenderer
 
             AddRecord(0x0103, (ushort)8); // META_SETMAPMODE(MM_ANISOTROPIC)
             AddRecord(0x0102, (ushort)1); // META_SETBKMODE(TRANSPARENT)
+            AddRecord(0x0107, (ushort)3); // META_SETSTRETCHBLTMODE(COLORONCOLOR)
             AddRecord(0x0209, (uint)0x00000000); // META_SETTEXTCOLOR(black)
             AddRecord(0x012E, (ushort)0x0018); // META_SETTEXTALIGN(TA_BASELINE | TA_LEFT)
             AddRecord(0x020B, (short)0, (short)0); // META_SETWINDOWORG(0, 0)
@@ -237,7 +249,7 @@ public static class EquationBitmapRenderer
             AddRecord(0x0A32, y, x, (short)bytes.Length, (ushort)0, bytes);
         }
 
-        public void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth)
+        public void DrawText(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth, double boxHeight)
         {
             if (string.IsNullOrWhiteSpace(text))
                 return;
@@ -260,8 +272,8 @@ public static class EquationBitmapRenderer
                     return;
                 }
 
-                // Fallback for Bangla or arbitrary Unicode > 0xFF: vector polygon outlines
-                EmitOutlinePolygons(text, fontSizePt, fontFamily, style, x, baseline, asc);
+                // Fallback for Bangla or arbitrary Unicode > 0xFF: 6x supersampled anti-aliased DIB via META_DIBSTRETCHBLT
+                EmitDibTextBitmap(text, fontSizePt, fontFamily, style, x, baseline, asc, boxWidth, boxHeight);
                 return;
             }
 
@@ -329,76 +341,75 @@ public static class EquationBitmapRenderer
             return true;
         }
 
-        private void EmitOutlinePolygons(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc)
+        private void EmitDibTextBitmap(string text, double fontSizePt, string fontFamily, FontStyle style, float x, float baseline, double asc, double boxWidth, double boxHeight)
         {
-            using var ff = new FontFamily(fontFamily);
-            using var fmt = new StringFormat(StringFormat.GenericTypographic)
-            {
-                FormatFlags = StringFormatFlags.MeasureTrailingSpaces
-            };
-            using var path = new GraphicsPath();
-            path.AddString(text, ff, (int)style, (float)fontSizePt, new PointF(x, (float)(baseline - asc)), fmt);
-            if (path.PointCount == 0)
-                return;
-            path.Flatten(null, 0.15f);
+            const float scale = 3.0f; // 288 DPI equivalent: 4x smaller WMF while keeping anti-aliased Bangla smooth
+            double dibWidthPt = Math.Max(2.0, boxWidth);
+            double dibHeightPt = Math.Max(4.0, boxHeight);
 
-            var polygons = new List<PointF[]>();
-            var pts = path.PathPoints;
-            var types = path.PathTypes;
-            int start = 0;
-            for (int i = 0; i < pts.Length; i++)
-            {
-                bool isEnd = (types[i] & 0x80) != 0 || i == pts.Length - 1 || (i + 1 < pts.Length && (types[i + 1] & 0x07) == 0);
-                if (!isEnd)
-                    continue;
+            int pxW = Math.Max(2, (int)Math.Ceiling(dibWidthPt * (96.0 / 72.0) * scale));
+            int pxH = Math.Max(2, (int)Math.Ceiling(dibHeightPt * (96.0 / 72.0) * scale));
 
-                int count = i - start + 1;
-                if (count >= 3)
+            using var bmp = new Bitmap(pxW, pxH, PixelFormat.Format24bppRgb);
+            bmp.SetResolution(96f, 96f);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.PageUnit = GraphicsUnit.Point;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.White);
+                g.ScaleTransform(scale, scale);
+
+                using var drawFont = new Font(fontFamily, (float)fontSizePt, style, GraphicsUnit.Point);
+                using var drawFmt = new StringFormat(StringFormat.GenericTypographic)
                 {
-                    var poly = new PointF[count];
-                    Array.Copy(pts, start, poly, 0, count);
-                    polygons.Add(poly);
-                }
-                start = i + 1;
+                    FormatFlags = StringFormatFlags.MeasureTrailingSpaces
+                };
+                g.DrawString(text, drawFont, Brushes.Black, 0f, 0f, drawFmt);
             }
 
-            if (polygons.Count == 0)
-                return;
+            int dibStride = (pxW * 3 + 3) & ~3;
+            int imageBytes = dibStride * pxH;
+            var dib = new byte[40 + imageBytes];
 
-            ushort brushIdx = AllocObject();
-            AddRecord(0x02FC, (ushort)0, (uint)0x00000000, (ushort)0); // META_CREATEBRUSHINDIRECT(BS_SOLID, black)
-            AddRecord(0x012D, brushIdx);
-            ushort penIdx = AllocObject();
-            AddRecord(0x02FA, (ushort)5, (short)0, (short)0, (uint)0x00000000); // META_CREATEPENINDIRECT(PS_NULL)
-            AddRecord(0x012D, penIdx);
+            // BITMAPINFOHEADER (40 bytes, bottom-up 24bpp BI_RGB)
+            BitConverter.GetBytes(40u).CopyTo(dib, 0);
+            BitConverter.GetBytes(pxW).CopyTo(dib, 4);
+            BitConverter.GetBytes(pxH).CopyTo(dib, 8);
+            BitConverter.GetBytes((ushort)1).CopyTo(dib, 12);
+            BitConverter.GetBytes((ushort)24).CopyTo(dib, 14);
+            BitConverter.GetBytes(0u).CopyTo(dib, 16);
+            BitConverter.GetBytes((uint)imageBytes).CopyTo(dib, 20);
+
+            var bmpData = bmp.LockBits(new Rectangle(0, 0, pxW, pxH), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
             try
             {
-                AddRecord(0x0106, (ushort)1); // META_SETPOLYFILLMODE(ALTERNATE)
-                int totalPts = polygons.Sum(p => p.Length);
-                var polyBytes = new byte[2 + polygons.Count * 2 + totalPts * 4];
-                BitConverter.GetBytes((ushort)polygons.Count).CopyTo(polyBytes, 0);
-                int offset = 2;
-                foreach (var poly in polygons)
+                int rowCopyBytes = pxW * 3;
+                for (int row = 0; row < pxH; row++)
                 {
-                    BitConverter.GetBytes((ushort)poly.Length).CopyTo(polyBytes, offset);
-                    offset += 2;
+                    int srcRow = pxH - 1 - row; // bottom-up DIB order
+                    IntPtr srcPtr = IntPtr.Add(bmpData.Scan0, srcRow * bmpData.Stride);
+                    System.Runtime.InteropServices.Marshal.Copy(srcPtr, dib, 40 + row * dibStride, rowCopyBytes);
                 }
-                foreach (var poly in polygons)
-                {
-                    for (int k = 0; k < poly.Length; k++)
-                    {
-                        BitConverter.GetBytes(ToUnit(poly[k].X)).CopyTo(polyBytes, offset);
-                        BitConverter.GetBytes(ToUnit(poly[k].Y)).CopyTo(polyBytes, offset + 2);
-                        offset += 4;
-                    }
-                }
-                AddRecord(0x0538, polyBytes); // META_POLYPOLYGON
             }
             finally
             {
-                FreeObject(penIdx);
-                FreeObject(brushIdx);
+                bmp.UnlockBits(bmpData);
             }
+
+            // META_DIBSTRETCHBLT (0x0B41): dwRop, srcH, srcW, ySrc, xSrc, destH, destW, yDest, xDest, DIB
+            AddRecord(
+                0x0B41,
+                0x00CC0020u, // SRCCOPY
+                (short)pxH,
+                (short)pxW,
+                (short)0,
+                (short)0,
+                ToUnit(dibHeightPt),
+                ToUnit(dibWidthPt),
+                ToUnit(baseline - asc),
+                ToUnit(x),
+                dib);
         }
 
         public void DrawLine(float x1, float y1, float x2, float y2, float thicknessPt)
@@ -760,8 +771,8 @@ public static class EquationBitmapRenderer
                 var sub = scr.Subscript is not null ? Measure(g, scr.Subscript, subPt) : null;
                 double scrW = Math.Max(sup?.Width ?? 0, sub?.Width ?? 0);
                 double w = baseBox.Width + scrW + 1.0;
-                double asc = Math.Max(baseBox.Ascent, sup is not null ? baseBox.Ascent * 0.42 + sup.Height * 0.85 : 0);
-                double desc = Math.Max(baseBox.Descent, sub is not null ? baseBox.Descent + sub.Height * 0.45 : 0);
+                double asc = Math.Max(baseBox.Ascent, sup is not null ? baseBox.Ascent * 0.38 + sup.Height : 0);
+                double desc = Math.Max(baseBox.Descent, sub is not null ? sub.Ascent * 0.48 + sub.Descent : 0);
                 return new LayoutBox(w, asc, desc, (gr, x, baseline) =>
                 {
                     baseBox.Draw(gr, x, baseline);
@@ -1112,9 +1123,10 @@ public static class EquationBitmapRenderer
             ? 2.5
             : 0.3;
         double boxW = Math.Max(2.0, size.Width + extraPad);
+        double boxH = asc + desc;
         return new LayoutBox(boxW, asc, desc, (target, x, baseline) =>
         {
-            target.DrawText(text, fontSizePt, fontFamily, style, x, baseline, asc, boxW);
+            target.DrawText(text, fontSizePt, fontFamily, style, x, baseline, asc, boxW, boxH);
         });
     }
 }

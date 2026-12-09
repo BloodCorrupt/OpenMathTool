@@ -1,6 +1,25 @@
 Attribute VB_Name = "OpenMathToolCommands"
 Option Explicit
 
+#If VBA7 Then
+Private Declare PtrSafe Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long) As Long
+Private Declare PtrSafe Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpWideCharStr As LongPtr, ByVal cchWideChar As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpDefaultChar As LongPtr, ByVal lpUsedDefaultChar As LongPtr) As Long
+Private Declare PtrSafe Function RegOpenKeyExA Lib "advapi32.dll" (ByVal hKey As LongPtr, ByVal lpSubKey As String, ByVal ulOptions As Long, ByVal samDesired As Long, ByRef phkResult As LongPtr) As Long
+Private Declare PtrSafe Function RegQueryValueExA Lib "advapi32.dll" (ByVal hKey As LongPtr, ByVal lpValueName As String, ByVal lpReserved As LongPtr, ByRef lpType As Long, ByVal lpData As String, ByRef lpcbData As Long) As Long
+Private Declare PtrSafe Function RegCloseKey Lib "advapi32.dll" (ByVal hKey As LongPtr) As Long
+#Else
+Private Declare Function MultiByteToWideChar Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long) As Long
+Private Declare Function WideCharToMultiByte Lib "kernel32" (ByVal CodePage As Long, ByVal dwFlags As Long, ByVal lpWideCharStr As Long, ByVal cchWideChar As Long, ByRef lpMultiByteStr As Any, ByVal cbMultiByte As Long, ByVal lpDefaultChar As Long, ByVal lpUsedDefaultChar As Long) As Long
+Private Declare Function RegOpenKeyExA Lib "advapi32.dll" (ByVal hKey As Long, ByVal lpSubKey As String, ByVal ulOptions As Long, ByVal samDesired As Long, ByRef phkResult As Long) As Long
+Private Declare Function RegQueryValueExA Lib "advapi32.dll" (ByVal hKey As Long, ByVal lpValueName As String, ByVal lpReserved As Long, ByRef lpType As Long, ByVal lpData As String, ByRef lpcbData As Long) As Long
+Private Declare Function RegCloseKey Lib "advapi32.dll" (ByVal hKey As Long) As Long
+#End If
+
+Private Const CP_UTF8 As Long = 65001
+Private Const HKEY_CLASSES_ROOT As Long = &H80000000
+Private Const HKEY_CURRENT_USER As Long = &H80000001
+Private Const KEY_READ As Long = &H20019
+
 Private mChapterPrefix As String
 Private mAppEvents As AppEvents
 
@@ -20,20 +39,14 @@ Public Function IsMathTypeOleProgId(ByVal progId As String) As Boolean
 End Function
 
 Public Function IsMathTypeInstalled() As Boolean
-    IsMathTypeInstalled = CheckLocalServerRegistry("HKEY_CLASSES_ROOT\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32\") _
-                       Or CheckLocalServerRegistry("HKEY_CLASSES_ROOT\WOW6432Node\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32\")
+    IsMathTypeInstalled = CheckLocalServerRegistry("CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32") _
+                       Or CheckLocalServerRegistry("WOW6432Node\CLSID\{0002CE03-0000-0000-C000-000000000046}\LocalServer32")
 End Function
 
 Public Function IsPreferOpenMathToolOnDoubleClick() As Boolean
-    On Error GoTo NotSet
-    Dim sh As Object
-    Set sh = CreateObject("WScript.Shell")
-    Dim val As Variant
-    val = sh.RegRead("HKCU\Software\OpenMathTool\PreferOpenMathToolOnDoubleClick")
-    IsPreferOpenMathToolOnDoubleClick = (CLng(val) <> 0)
-    Exit Function
-NotSet:
-    IsPreferOpenMathToolOnDoubleClick = False
+    Dim valStr As String
+    valStr = GetSetting("OpenMathTool", "Settings", "PreferOpenMathToolOnDoubleClick", "0")
+    IsPreferOpenMathToolOnDoubleClick = (Val(valStr) <> 0)
 End Function
 
 Public Sub GetPreferOpenMathTool(control As IRibbonControl, ByRef returnedVal As Variant)
@@ -43,22 +56,50 @@ End Sub
 
 Public Sub OnTogglePreferOpenMathTool(control As IRibbonControl, pressed As Boolean)
     AutoExec
-    On Error Resume Next
-    Dim sh As Object
-    Set sh = CreateObject("WScript.Shell")
-    sh.RegWrite "HKCU\Software\OpenMathTool\PreferOpenMathToolOnDoubleClick", IIf(pressed, 1, 0), "REG_DWORD"
-    On Error GoTo 0
+    SaveSetting "OpenMathTool", "Settings", "PreferOpenMathToolOnDoubleClick", IIf(pressed, "1", "0")
 End Sub
 
-Private Function CheckLocalServerRegistry(ByVal regPath As String) As Boolean
-    On Error GoTo NotFound
-    Dim sh As Object, fso As Object
-    Set sh = CreateObject("WScript.Shell")
-    Set fso = CreateObject("Scripting.FileSystemObject")
+Private Function ReadRegistryString(ByVal rootKey As Long, ByVal subKey As String, ByVal valueName As String) As String
+    On Error GoTo Done
+#If VBA7 Then
+    Dim hKey As LongPtr
+#Else
+    Dim hKey As Long
+#End If
+    If RegOpenKeyExA(rootKey, subKey, 0, KEY_READ, hKey) <> 0 Then GoTo Done
 
+    Dim bufLen As Long
+    bufLen = 1024
+    Dim buf As String
+    buf = String$(bufLen, vbNullChar)
+    Dim regType As Long
+
+    If RegQueryValueExA(hKey, valueName, 0, regType, buf, bufLen) = 0 And bufLen > 0 Then
+        Dim nulPos As Long
+        nulPos = InStr(1, buf, vbNullChar)
+        If nulPos > 1 Then
+            ReadRegistryString = Left$(buf, nulPos - 1)
+        ElseIf bufLen <= Len(buf) Then
+            ReadRegistryString = Left$(buf, bufLen)
+        End If
+    End If
+    RegCloseKey hKey
+Done:
+End Function
+
+Private Function FileExistsFast(ByVal path As String) As Boolean
+    On Error GoTo NotFound
+    If Len(Trim$(path)) = 0 Then Exit Function
+    FileExistsFast = (Len(Dir$(path, vbNormal Or vbReadOnly Or vbHidden Or vbSystem)) > 0)
+    Exit Function
+NotFound:
+    FileExistsFast = False
+End Function
+
+Private Function CheckLocalServerRegistry(ByVal subKey As String) As Boolean
     Dim rawVal As String
-    rawVal = Trim$(CStr(sh.RegRead(regPath)))
-    If Len(rawVal) = 0 Then GoTo NotFound
+    rawVal = Trim$(ReadRegistryString(HKEY_CLASSES_ROOT, subKey, vbNullString))
+    If Len(rawVal) = 0 Then Exit Function
 
     Dim exePath As String
     If Left$(rawVal, 1) = """" Then
@@ -80,39 +121,27 @@ Private Function CheckLocalServerRegistry(ByVal regPath As String) As Boolean
     End If
 
     exePath = Trim$(exePath)
-    If Len(exePath) > 0 And fso.FileExists(exePath) Then
-        CheckLocalServerRegistry = True
-        Exit Function
-    End If
-
-NotFound:
-    CheckLocalServerRegistry = False
+    CheckLocalServerRegistry = FileExistsFast(exePath)
 End Function
 
-Private Function GetOpenMathToolExe() As String
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-
+Public Function GetOpenMathToolExe() As String
     Dim p As String
-    p = Environ("LOCALAPPDATA") & "\Programs\OpenMathTool\App\OpenMathTool.App.exe"
-    If fso.FileExists(p) Then
+    p = Environ$("LOCALAPPDATA") & "\Programs\OpenMathTool\App\OpenMathTool.App.exe"
+    If FileExistsFast(p) Then
         GetOpenMathToolExe = p
         Exit Function
     End If
 
-    On Error Resume Next
-    Dim sh As Object
-    Set sh = CreateObject("WScript.Shell")
     Dim instDir As String
-    instDir = sh.RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool\InstallLocation")
-    If Err.Number = 0 And Len(instDir) > 0 Then
+    instDir = Trim$(ReadRegistryString(HKEY_CURRENT_USER, "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenMathTool", "InstallLocation"))
+    If Len(instDir) > 0 Then
+        If Right$(instDir, 1) = "\" Then instDir = Left$(instDir, Len(instDir) - 1)
         p = instDir & "\App\OpenMathTool.App.exe"
-        If fso.FileExists(p) Then
+        If FileExistsFast(p) Then
             GetOpenMathToolExe = p
             Exit Function
         End If
     End If
-    On Error GoTo 0
 
     GetOpenMathToolExe = ""
 End Function
@@ -127,50 +156,92 @@ Private Function EnsureExeFound() As String
 End Function
 
 Private Function GetTempFile(ByVal ext As String) As String
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    GetTempFile = fso.GetSpecialFolder(2) & "\omt_" & Replace(Format(Now, "yyyymmdd_hhnnss"), ":", "") & "_" & Int(Rnd() * 10000) & ext
-End Function
-
-Private Sub RunAndWait(ByVal cmd As String, Optional ByVal windowStyle As Integer = 1)
-    Dim sh As Object
-    Set sh = CreateObject("WScript.Shell")
-    sh.Run cmd, windowStyle, True
-End Sub
-
-Private Sub WriteUtf8Text(ByVal path As String, ByVal content As String)
-    Dim stm As Object
-    Set stm = CreateObject("ADODB.Stream")
-    stm.Type = 2
-    stm.Charset = "utf-8"
-    stm.Open
-    stm.WriteText content
-    stm.SaveToFile path, 2
-    stm.Close
-End Sub
-
-Private Function ReadUtf8Text(ByVal path As String) As String
-    Dim stm As Object
-    Set stm = CreateObject("ADODB.Stream")
-    stm.Type = 2
-    stm.Charset = "utf-8"
-    stm.Open
-    stm.LoadFromFile path
-    Dim s As String
-    s = stm.ReadText
-    stm.Close
-    If Len(s) > 0 And Left$(s, 1) = ChrW(&HFEFF) Then
-        s = Mid$(s, 2)
-    End If
-    ReadUtf8Text = s
+    Dim tmpDir As String
+    tmpDir = Environ$("TEMP")
+    If Len(tmpDir) = 0 Then tmpDir = Environ$("TMP")
+    If Right$(tmpDir, 1) = "\" Then tmpDir = Left$(tmpDir, Len(tmpDir) - 1)
+    GetTempFile = tmpDir & "\omt_" & Replace(Format$(Now, "yyyymmdd_hhnnss"), ":", "") & "_" & Int(Rnd() * 100000) & ext
 End Function
 
 Private Sub DeleteIfExists(ByVal path As String)
     On Error Resume Next
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    If fso.FileExists(path) Then fso.DeleteFile path, True
+    If FileExistsFast(path) Then Kill path
     On Error GoTo 0
+End Sub
+
+Public Sub WriteUtf8Text(ByVal path As String, ByVal content As String)
+    DeleteIfExists path
+    Dim fNum As Integer
+    fNum = FreeFile
+    Open path For Binary Access Write As #fNum
+
+    If Len(content) > 0 Then
+        Dim byteCount As Long
+        byteCount = WideCharToMultiByte(CP_UTF8, 0, StrPtr(content), Len(content), ByVal 0&, 0, 0, 0)
+        If byteCount > 0 Then
+            Dim buf() As Byte
+            ReDim buf(0 To byteCount - 1)
+            WideCharToMultiByte CP_UTF8, 0, StrPtr(content), Len(content), buf(0), byteCount, 0, 0
+            Put #fNum, , buf
+        End If
+    End If
+
+    Close #fNum
+End Sub
+
+Public Function ReadUtf8Text(ByVal path As String) As String
+    If Not FileExistsFast(path) Then Exit Function
+    Dim fNum As Integer
+    fNum = FreeFile
+    Open path For Binary Access Read As #fNum
+
+    Dim fileLenBytes As Long
+    fileLenBytes = LOF(fNum)
+    If fileLenBytes <= 0 Then
+        Close #fNum
+        Exit Function
+    End If
+
+    Dim buf() As Byte
+    ReDim buf(0 To fileLenBytes - 1)
+    Get #fNum, , buf
+    Close #fNum
+
+    Dim startIdx As Long
+    startIdx = 0
+    If fileLenBytes >= 3 Then
+        If buf(0) = &HEF And buf(1) = &HBB And buf(2) = &HBF Then
+            startIdx = 3
+        End If
+    End If
+
+    Dim payloadLen As Long
+    payloadLen = fileLenBytes - startIdx
+    If payloadLen <= 0 Then Exit Function
+
+    Dim charCount As Long
+    charCount = MultiByteToWideChar(CP_UTF8, 0, buf(startIdx), payloadLen, 0, 0)
+    If charCount > 0 Then
+        Dim res As String
+        res = String$(charCount, vbNullChar)
+        MultiByteToWideChar CP_UTF8, 0, buf(startIdx), payloadLen, StrPtr(res), charCount
+        ReadUtf8Text = res
+    End If
+End Function
+
+Private Sub RunAppAndPoll(ByVal cmd As String, ByVal outFile As String, Optional ByVal windowStyle As VbAppWinStyle = vbMinimizedNoFocus, Optional ByVal timeoutSeconds As Double = 15#)
+    DeleteIfExists outFile
+    Shell cmd, windowStyle
+
+    Dim tStart As Double
+    tStart = Timer
+    Do While Not FileExistsFast(outFile)
+        DoEvents
+        Dim elapsed As Double
+        elapsed = Timer - tStart
+        If elapsed < 0 Then elapsed = elapsed + 86400#
+        If elapsed > timeoutSeconds Then Exit Do
+    Loop
 End Sub
 
 Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As Boolean, ByVal rightNumbered As Boolean)
@@ -188,11 +259,9 @@ Private Sub InsertEquationCommon(ByVal formatName As String, ByVal isDisplay As 
 
     Dim cmd As String
     cmd = """" & exe & """ --new --out-file """ & outFile & """ --format " & formatName
-    RunAndWait cmd, 1
+    RunAppAndPoll cmd, outFile, vbNormalFocus, 300#
 
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    If Not fso.FileExists(outFile) Then Exit Sub
+    If Not FileExistsFast(outFile) Then Exit Sub
 
     Dim xmlContent As String
     xmlContent = ReadUtf8Text(outFile)
@@ -279,11 +348,9 @@ Public Sub OnEditSelected(Optional control As IRibbonControl = Nothing)
 
     Dim cmd As String
     cmd = """" & exe & """ --edit-file """ & inFile & """ --out-file """ & outFile & """ --format " & outFormat
-    RunAndWait cmd, 1
+    RunAppAndPoll cmd, outFile, vbNormalFocus, 300#
 
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    If fso.FileExists(outFile) Then
+    If FileExistsFast(outFile) Then
         Dim xmlOut As String
         xmlOut = ReadUtf8Text(outFile)
         If Len(Trim$(xmlOut)) > 0 Then
@@ -423,7 +490,6 @@ Private Sub ApplyInsertedPosition(ByVal targetRange As Range, ByVal startPos As 
     End If
 
     If posRange Is Nothing Then
-        ' Word InsertXML collapses targetRange to startPos; find the newly inserted InlineShape in the host paragraph
         Dim paraShapes As InlineShapes
         Set paraShapes = targetRange.Paragraphs(1).Range.InlineShapes
         Dim i As Long
@@ -479,11 +545,9 @@ Private Function ConvertSingleRangeXml(ByVal exe As String, ByVal eqRange As Ran
     WriteUtf8Text inFile, eqRange.WordOpenXML
     Dim cmd As String
     cmd = """" & exe & """ --cli convert-xml " & mode & " """ & inFile & """ """ & outFile & """"
-    RunAndWait cmd, 0
+    RunAppAndPoll cmd, outFile, vbMinimizedNoFocus, 15#
 
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-    If fso.FileExists(outFile) Then
+    If FileExistsFast(outFile) Then
         Dim xmlOut As String
         xmlOut = ReadUtf8Text(outFile)
         If Len(Trim$(xmlOut)) > 0 Then
@@ -549,6 +613,9 @@ Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range
             doneCount = doneCount + 1
             If Not prog Is Nothing Then
                 prog.UpdateProgress doneCount, totalCount
+                On Error Resume Next
+                prog.Repaint
+                On Error GoTo 0
                 DoEvents
             End If
         Next i
@@ -571,6 +638,9 @@ Private Function ConvertRangeEquations(ByVal exe As String, ByVal scope As Range
                 doneCount = doneCount + 1
                 If Not prog Is Nothing Then
                     prog.UpdateProgress doneCount, totalCount
+                    On Error Resume Next
+                    prog.Repaint
+                    On Error GoTo 0
                     DoEvents
                 End If
             End If
@@ -717,15 +787,12 @@ Public Sub OnToggleTex(control As IRibbonControl)
     inFile = GetTempFile(".txt")
     outFile = GetTempFile(".xml")
 
-    Dim fso As Object
-    Set fso = CreateObject("Scripting.FileSystemObject")
-
     If Selection.OMaths.Count > 0 Then
         Dim omRange As Range
         Set omRange = Selection.OMaths(1).Range
         WriteUtf8Text inFile, omRange.WordOpenXML
-        RunAndWait """" & exe & """ --cli omml2latex --in """ & inFile & """ --out """ & outFile & """", 0
-        If fso.FileExists(outFile) Then
+        RunAppAndPoll """" & exe & """ --cli omml2latex --in """ & inFile & """ --out """ & outFile & """", outFile, vbMinimizedNoFocus, 15#
+        If FileExistsFast(outFile) Then
             Dim texOut As String
             texOut = ReadUtf8Text(outFile)
             omRange.Delete
@@ -739,8 +806,8 @@ Public Sub OnToggleTex(control As IRibbonControl)
             Exit Sub
         End If
         WriteUtf8Text inFile, selText
-        RunAndWait """" & exe & """ --cli latex2omml --in """ & inFile & """ --out """ & outFile & """", 0
-        If fso.FileExists(outFile) Then
+        RunAppAndPoll """" & exe & """ --cli latex2omml --in """ & inFile & """ --out """ & outFile & """", outFile, vbMinimizedNoFocus, 15#
+        If FileExistsFast(outFile) Then
             Dim xmlOut As String
             xmlOut = ReadUtf8Text(outFile)
             Selection.Delete
@@ -756,9 +823,7 @@ Public Sub OnOpenEditor(control As IRibbonControl)
     Dim exe As String
     exe = EnsureExeFound()
     If Len(exe) = 0 Then Exit Sub
-    Dim sh As Object
-    Set sh = CreateObject("WScript.Shell")
-    sh.Run """" & exe & """", 1, False
+    Shell """" & exe & """", vbNormalFocus
 End Sub
 
 Public Sub OnAbout(control As IRibbonControl)

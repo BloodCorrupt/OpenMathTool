@@ -87,7 +87,7 @@ public static class WordCliRunner
                     var ast = LatexConverter.FromLatex(latex);
                     var omath = OmmlConverter.ToOmmlElement(ast);
                     var wordXml = WrapOmmlInWordDocument(omath, isDisplay);
-                    File.WriteAllText(outPath, wordXml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    WriteAtomicUtf8(outPath, wordXml);
                     return 0;
                 }
 
@@ -103,7 +103,7 @@ public static class WordCliRunner
                     var latex = LatexConverter.ToLatex(ast);
                     bool isPara = omath.Parent?.Name.LocalName == "oMathPara";
                     var wrapped = isPara ? $"$${latex}$$" : $"${latex}$";
-                    File.WriteAllText(outPath, wrapped, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    WriteAtomicUtf8(outPath, wrapped);
                     return 0;
                 }
 
@@ -111,7 +111,7 @@ public static class WordCliRunner
                 {
                     var xml = File.ReadAllText(inPath, Encoding.UTF8);
                     var converted = ConvertWordOpenXml(xml, mode, out int count);
-                    File.WriteAllText(outPath, converted, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    WriteAtomicUtf8(outPath, converted);
                     return count > 0 ? 0 : 0;
                 }
 
@@ -123,6 +123,13 @@ public static class WordCliRunner
         {
             return 10;
         }
+    }
+
+    private static void WriteAtomicUtf8(string outPath, string content)
+    {
+        var tmpOut = outPath + ".tmp";
+        File.WriteAllText(tmpOut, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tmpOut, outPath, overwrite: true);
     }
 
     public static string WrapMathTypeOleInWordDocument(MathNode ast, bool isDisplay = false)
