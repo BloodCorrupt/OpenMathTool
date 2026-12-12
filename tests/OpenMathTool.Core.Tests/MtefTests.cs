@@ -334,6 +334,71 @@ public class MtefTests
         return img;
     }
 
+    [Fact]
+    public void SutonnyMJ_Operators_UseSymbolInsteadOfBanglaFont_AndDigitsStayPinned()
+    {
+        const string omml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>16+8-3</m:t></m:r>
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>×</m:t></m:r>
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>÷</m:t></m:r>
+            </m:oMath>
+            """;
+
+        var ast = OmmlConverter.FromOmml(omml);
+        var stream = MtefConverter.ToMtef(ast);
+        var chars = new List<MtefCharRecord>();
+        void Walk(IEnumerable<MtefRecord> recs)
+        {
+            foreach (var r in recs)
+            {
+                if (r is MtefCharRecord c) chars.Add(c);
+                else if (r is MtefLineRecord l) Walk(l.Children);
+            }
+        }
+        Walk(stream.Records);
+
+        // Digits ('1','6','8','3') must be pinned to SutonnyMJ (negative typeface),
+        // while operators ('+','-','×','÷') must use TfSymbol (6) with Symbol 8-bit FontPosition.
+        var sutonnyDigits = chars.Where(c => c.Typeface < 0).Select(c => (char)(c.MtCode ?? 0)).ToArray();
+        Assert.Equal(['1', '6', '8', '3'], sutonnyDigits);
+
+        var opChars = chars.Where(c => c.Typeface == 6).ToList();
+        Assert.Equal(4, opChars.Count);
+        Assert.Contains(opChars, c => c.MtCode == '\u00D7' && c.FontPosition == 0xB4);
+        Assert.Contains(opChars, c => c.MtCode == '\u00F7' && c.FontPosition == 0xB8);
+    }
+
+    [Fact]
+    public void SutonnyMJ_WordsContainingBijoyGlyphs_PreserveSutonnyFontInsteadOfOperators()
+    {
+        const string omml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>hy×‡ÿÎ</m:t></m:r>
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>‡bv÷K</m:t></m:r>
+            </m:oMath>
+            """;
+
+        var ast = OmmlConverter.FromOmml(omml);
+        var stream = MtefConverter.ToMtef(ast);
+        var chars = new List<MtefCharRecord>();
+        void Walk(IEnumerable<MtefRecord> recs)
+        {
+            foreach (var r in recs)
+            {
+                if (r is MtefCharRecord c) chars.Add(c);
+                else if (r is MtefLineRecord l) Walk(l.Children);
+            }
+        }
+        Walk(stream.Records);
+
+        // Every character in hy×‡ÿÎ and ‡bv÷K must stay pinned to SutonnyMJ (negative typeface), zero TfSymbol (6).
+        Assert.All(chars, c => Assert.True(c.Typeface < 0));
+        Assert.DoesNotContain(chars, c => c.Typeface == 6);
+    }
+
     private static void WriteDirEntry(Span<byte> entry, string name, byte type, uint startSect, uint size)
     {
         byte[] nameBytes = Encoding.Unicode.GetBytes(name + "\0");

@@ -141,8 +141,8 @@ public static class MtefConverter
             case MathNumberNode num:
                 RegisterFont(num.FontFamily);
                 break;
-            case MathOperatorNode op:
-                RegisterFont(op.FontFamily);
+            case MathOperatorNode:
+                // Math operators always use native MathType Symbol encoding (never legacy Bangla/text fonts).
                 break;
             case MathTextNode txt:
                 RegisterFont(txt.FontFamily);
@@ -428,16 +428,8 @@ public static class MtefConverter
                 break;
 
             case MathOperatorNode op:
-                if (!string.IsNullOrWhiteSpace(op.FontFamily) && pinnedFonts.TryGetValue(op.FontFamily, out int opPinned))
-                {
-                    foreach (char ch in op.Text)
-                        target.Add(CreateCharRecord(opPinned, ch));
-                }
-                else
-                {
-                    foreach (char ch in op.Text)
-                        target.Add(CreateOperatorCharRecord(ch));
-                }
+                foreach (char ch in op.Text)
+                    target.Add(CreateOperatorCharRecord(ch));
                 break;
 
             case MathTextNode txt:

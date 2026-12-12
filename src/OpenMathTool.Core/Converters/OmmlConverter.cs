@@ -590,6 +590,13 @@ public static class OmmlConverter
     private static string? NormalizeDefaultFont(string? fontFamily)
         => string.Equals(fontFamily, "Cambria Math", StringComparison.OrdinalIgnoreCase) ? null : fontFamily;
 
+    private static bool IsLegacyBanglaAnsiFont(string? fontFamily)
+        => !string.IsNullOrWhiteSpace(fontFamily) &&
+           (fontFamily.Contains("Sutonny", StringComparison.OrdinalIgnoreCase) ||
+            fontFamily.Contains("Bijoy", StringComparison.OrdinalIgnoreCase) ||
+            fontFamily.Contains("NikoshBAN", StringComparison.OrdinalIgnoreCase) ||
+            fontFamily.Contains("Boishakhi", StringComparison.OrdinalIgnoreCase));
+
     private static MathNode BuildRunNode(
         string text,
         bool isNor,
@@ -605,7 +612,44 @@ public static class OmmlConverter
             return new MathNumberNode(text, FontFamily: fontFamily, FontSizePt: fontSizePt);
 
         if (KnownOperators.Contains(text))
-            return new MathOperatorNode(text, FontFamily: fontFamily, FontSizePt: fontSizePt);
+            return new MathOperatorNode(text, FontFamily: null, FontSizePt: fontSizePt);
+
+        // Split mixed runs (e.g., "16+8-3") so math operators use Symbol/Cambria Math.
+        // For legacy ANSI Bangla fonts (SutonnyMJ), 0xD7 (×) = দ্ধ and 0xF7 (÷) = স্ট inside words
+        // like hy×‡ÿÎ (যুদ্ধক্ষেত্র) or ‡bv÷K (নোস্টক) — never split those out of words!
+        bool isLegacyAnsi = IsLegacyBanglaAnsiFont(fontFamily);
+        bool canSplitChar(char ch) => isLegacyAnsi
+            ? (ch is '+' or '-' or '\u2212' or '=') && text.All(c => char.IsDigit(c) || c is '.' or '+' or '-' or '\u2212' or '=' || char.IsWhiteSpace(c))
+            : KnownOperators.Contains(ch.ToString());
+
+        if (text.Length > 1 && text.Any(canSplitChar))
+        {
+            var parts = new List<MathNode>();
+            int start = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (!canSplitChar(text[i]))
+                    continue;
+
+                if (i > start)
+                {
+                    string seg = text[start..i];
+                    parts.Add(seg.All(c => char.IsDigit(c) || c == '.')
+                        ? new MathNumberNode(seg, FontFamily: fontFamily, FontSizePt: fontSizePt)
+                        : new MathIdentifierNode(seg, variant, FontFamily: fontFamily, FontSizePt: fontSizePt));
+                }
+                parts.Add(new MathOperatorNode(text[i].ToString(), FontFamily: null, FontSizePt: fontSizePt));
+                start = i + 1;
+            }
+            if (start < text.Length)
+            {
+                string tail = text[start..];
+                parts.Add(tail.All(c => char.IsDigit(c) || c == '.')
+                    ? new MathNumberNode(tail, FontFamily: fontFamily, FontSizePt: fontSizePt)
+                    : new MathIdentifierNode(tail, variant, FontFamily: fontFamily, FontSizePt: fontSizePt));
+            }
+            return parts.Count == 1 ? parts[0] : new MathRowNode(parts);
+        }
 
         return new MathIdentifierNode(text, variant, FontFamily: fontFamily, FontSizePt: fontSizePt);
     }
