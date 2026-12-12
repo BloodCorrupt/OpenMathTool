@@ -9,7 +9,7 @@
     <EnableRegFreeCom>false</EnableRegFreeCom>
     <AssemblyName>OpenMathTool.WordAddin</AssemblyName>
     <RootNamespace>OpenMathTool.WordAddin</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>Word 2007-365 COM Add-in for OpenMathTool</Description>
   </PropertyGroup>
 

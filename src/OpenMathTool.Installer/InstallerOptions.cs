@@ -12,7 +12,7 @@ public sealed class InstallerOptions
 {
     // Default GUID; kept in sync with OpenMathTool.WordAddin COM class GUID.
     public const string DefaultAddinGuid = "{8F4A2E10-7C3B-4D9A-9E51-2B6C4D8E0F12}";
-    public const string AppVersion = "1.0.0";
+    public const string AppVersion = "1.0.1";
     public const string Publisher = "Open Math Tool";
     public const string ProductName = "Open Math Tool";
 

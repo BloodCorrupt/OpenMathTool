@@ -914,7 +914,7 @@ Public Sub OnOpenEditor(control As IRibbonControl)
 End Sub
 
 Public Sub OnAbout(control As IRibbonControl)
-    MsgBox "Open Math Tool v1.0.0" & vbCrLf & _
+    MsgBox "Open Math Tool v1.0.1" & vbCrLf & _
            "Fast Avalonia MathType-Compatible Suite & Word 2007-365 Template Add-in.", _
            vbInformation, "About Open Math Tool"
 End Sub
