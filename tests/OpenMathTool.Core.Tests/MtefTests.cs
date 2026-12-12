@@ -399,6 +399,35 @@ public class MtefTests
         Assert.DoesNotContain(chars, c => c.Typeface == 6);
     }
 
+    [Fact]
+    public void SutonnyMJ_DoubledMultiplyInWordExpr_SplitsSecondAsOperator()
+    {
+        const string omml = """
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+                     xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>hy××÷K</m:t></m:r>
+            </m:oMath>
+            """;
+
+        var ast = OmmlConverter.FromOmml(omml);
+        var stream = MtefConverter.ToMtef(ast);
+        var chars = new List<MtefCharRecord>();
+        void Walk(IEnumerable<MtefRecord> recs)
+        {
+            foreach (var r in recs)
+            {
+                if (r is MtefCharRecord c) chars.Add(c);
+                else if (r is MtefLineRecord l) Walk(l.Children);
+            }
+        }
+        Walk(stream.Records);
+
+        // hy× (3 chars) and ÷K (2 chars) stay pinned to SutonnyMJ; middle × is TfSymbol (6).
+        Assert.Equal(5, chars.Count(c => c.Typeface < 0));
+        var sym = Assert.Single(chars, c => c.Typeface == 6);
+        Assert.Equal('\u00D7', sym.MtCode);
+    }
+
     private static void WriteDirEntry(Span<byte> entry, string name, byte type, uint startSect, uint size)
     {
         byte[] nameBytes = Encoding.Unicode.GetBytes(name + "\0");

@@ -614,22 +614,34 @@ public static class OmmlConverter
         if (KnownOperators.Contains(text))
             return new MathOperatorNode(text, FontFamily: null, FontSizePt: fontSizePt);
 
-        // Split mixed runs (e.g., "16+8-3", "1×2×2640") so math operators use Symbol/Cambria Math.
-        // For legacy ANSI Bangla fonts (SutonnyMJ), 0xD7 (×) = দ্ধ and 0xF7 (÷) = স্ট inside words
-        // like hy×‡ÿÎ (যুদ্ধক্ষেত্র) or ‡bv÷K (নোস্টক): split ×/÷/± ONLY when the run is a pure numeric/arithmetic expression!
+        // Split mixed runs (e.g., "16+8-3", "1×2×2640", "hy×+÷K") so math operators use Symbol/Cambria Math.
+        // For legacy ANSI Bangla fonts (SutonnyMJ):
+        //  - '+', '-', '−', '=' are always math operators (never Bangla letters in SutonnyMJ).
+        //  - '×' (0xD7 = দ্ধ), '÷' (0xF7 = স্ট), '±' are operators in pure numeric expressions (1×2×2640)
+        //    or when doubled ('××' as in hy××÷K = যুদ্ধ×স্টক, where the second × is the operator).
         bool isLegacyAnsi = IsLegacyBanglaAnsiFont(fontFamily);
         bool isPureNumericExpr = text.All(c => char.IsDigit(c) || c is '.' or '+' or '-' or '\u2212' or '=' or '\u00D7' or '\u00F7' or '\u00B1' || char.IsWhiteSpace(c));
-        bool canSplitChar(char ch) => isLegacyAnsi
-            ? isPureNumericExpr && ch is '+' or '-' or '\u2212' or '=' or '\u00D7' or '\u00F7' or '\u00B1'
-            : KnownOperators.Contains(ch.ToString());
+        bool CanSplitAt(int idx)
+        {
+            char ch = text[idx];
+            if (!isLegacyAnsi)
+                return KnownOperators.Contains(ch.ToString());
+            if (ch is '+' or '-' or '\u2212' or '=')
+                return true;
+            if (isPureNumericExpr && ch is '\u00D7' or '\u00F7' or '\u00B1')
+                return true;
+            if (ch == '\u00D7' && idx > 0 && text[idx - 1] == '\u00D7')
+                return true;
+            return false;
+        }
 
-        if (text.Length > 1 && text.Any(canSplitChar))
+        if (text.Length > 1 && Enumerable.Range(0, text.Length).Any(CanSplitAt))
         {
             var parts = new List<MathNode>();
             int start = 0;
             for (int i = 0; i < text.Length; i++)
             {
-                if (!canSplitChar(text[i]))
+                if (!CanSplitAt(i))
                     continue;
 
                 if (i > start)
