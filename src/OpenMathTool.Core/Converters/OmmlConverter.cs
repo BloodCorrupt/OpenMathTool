@@ -614,12 +614,13 @@ public static class OmmlConverter
         if (KnownOperators.Contains(text))
             return new MathOperatorNode(text, FontFamily: null, FontSizePt: fontSizePt);
 
-        // Split mixed runs (e.g., "16+8-3") so math operators use Symbol/Cambria Math.
+        // Split mixed runs (e.g., "16+8-3", "1×2×2640") so math operators use Symbol/Cambria Math.
         // For legacy ANSI Bangla fonts (SutonnyMJ), 0xD7 (×) = দ্ধ and 0xF7 (÷) = স্ট inside words
-        // like hy×‡ÿÎ (যুদ্ধক্ষেত্র) or ‡bv÷K (নোস্টক) — never split those out of words!
+        // like hy×‡ÿÎ (যুদ্ধক্ষেত্র) or ‡bv÷K (নোস্টক): split ×/÷/± ONLY when the run is a pure numeric/arithmetic expression!
         bool isLegacyAnsi = IsLegacyBanglaAnsiFont(fontFamily);
+        bool isPureNumericExpr = text.All(c => char.IsDigit(c) || c is '.' or '+' or '-' or '\u2212' or '=' or '\u00D7' or '\u00F7' or '\u00B1' || char.IsWhiteSpace(c));
         bool canSplitChar(char ch) => isLegacyAnsi
-            ? (ch is '+' or '-' or '\u2212' or '=') && text.All(c => char.IsDigit(c) || c is '.' or '+' or '-' or '\u2212' or '=' || char.IsWhiteSpace(c))
+            ? isPureNumericExpr && ch is '+' or '-' or '\u2212' or '=' or '\u00D7' or '\u00F7' or '\u00B1'
             : KnownOperators.Contains(ch.ToString());
 
         if (text.Length > 1 && text.Any(canSplitChar))

@@ -341,7 +341,7 @@ public class MtefTests
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
                      xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
               <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>16+8-3</m:t></m:r>
-              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>×</m:t></m:r>
+              <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>1×2×2640</m:t></m:r>
               <m:r><w:rPr><w:rFonts w:ascii="SutonnyMJ" w:hAnsi="SutonnyMJ"/></w:rPr><m:t>÷</m:t></m:r>
             </m:oMath>
             """;
@@ -359,14 +359,14 @@ public class MtefTests
         }
         Walk(stream.Records);
 
-        // Digits ('1','6','8','3') must be pinned to SutonnyMJ (negative typeface),
-        // while operators ('+','-','×','÷') must use TfSymbol (6) with Symbol 8-bit FontPosition.
+        // Digits ('1','6','8','3','1','2','2','6','4','0') must be pinned to SutonnyMJ (negative typeface),
+        // while operators ('+','-','×','×','÷') must use TfSymbol (6) with Symbol 8-bit FontPosition.
         var sutonnyDigits = chars.Where(c => c.Typeface < 0).Select(c => (char)(c.MtCode ?? 0)).ToArray();
-        Assert.Equal(['1', '6', '8', '3'], sutonnyDigits);
+        Assert.Equal(['1', '6', '8', '3', '1', '2', '2', '6', '4', '0'], sutonnyDigits);
 
         var opChars = chars.Where(c => c.Typeface == 6).ToList();
-        Assert.Equal(4, opChars.Count);
-        Assert.Contains(opChars, c => c.MtCode == '\u00D7' && c.FontPosition == 0xB4);
+        Assert.Equal(5, opChars.Count);
+        Assert.Equal(2, opChars.Count(c => c.MtCode == '\u00D7' && c.FontPosition == 0xB4));
         Assert.Contains(opChars, c => c.MtCode == '\u00F7' && c.FontPosition == 0xB8);
     }
 
