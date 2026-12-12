@@ -132,7 +132,11 @@ public static class WordCliRunner
         File.Move(tmpOut, outPath, overwrite: true);
     }
 
-    public static string WrapMathTypeOleInWordDocument(MathNode ast, bool isDisplay = false)
+    public static string WrapMathTypeOleInWordDocument(
+        MathNode ast,
+        bool isDisplay = false,
+        string? prefixPlainText = null,
+        string? suffixPlainText = null)
     {
         var eqNativeBytes = MtefConverter.ToBytes(ast, includeOleHeader: true);
         var oleBytes = OleCompoundFileWriter.CreateMathTypeOleBytes(eqNativeBytes);
@@ -214,11 +218,23 @@ public static class WordCliRunner
                     new XAttribute("ObjectID", objId),
                     new XAttribute(rNs + "id", "rId11"))));
 
+        static XElement? CreatePlainTextRun(string? text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return null;
+            return new XElement(WordNs + "r",
+                new XElement(WordNs + "t",
+                    new XAttribute(XNamespace.Xmlns + "space", "preserve"),
+                    text));
+        }
+
         var p = new XElement(WordNs + "p",
             isDisplay
                 ? new XElement(WordNs + "pPr", new XElement(WordNs + "jc", new XAttribute(WordNs + "val", "center")))
                 : null,
-            oleRun);
+            CreatePlainTextRun(prefixPlainText),
+            oleRun,
+            CreatePlainTextRun(suffixPlainText));
 
         var doc = new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
@@ -337,7 +353,13 @@ public static class WordCliRunner
 
             var ast = OmmlConverter.FromOmmlElement(omath);
             convertedCount = 1;
-            return WrapMathTypeOleInWordDocument(ast, isDisplay);
+            var (prefixText, cleanAst, suffixText) = ExtractExcludedThereforeBecause(ast);
+            if (cleanAst is null)
+            {
+                string plain = string.Concat(prefixText, suffixText);
+                return WrapPlainTextInWordDocument(string.IsNullOrEmpty(plain) ? " " : plain, isDisplay);
+            }
+            return WrapMathTypeOleInWordDocument(cleanAst, isDisplay, prefixText, suffixText);
         }
 
         if (mode == "omml2svg")
@@ -398,5 +420,145 @@ public static class WordCliRunner
         }
 
         return doc.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static string WrapPlainTextInWordDocument(string text, bool isDisplay)
+    {
+        XNamespace relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var p = new XElement(WordNs + "p",
+            isDisplay
+                ? new XElement(WordNs + "pPr", new XElement(WordNs + "jc", new XAttribute(WordNs + "val", "center")))
+                : null,
+            new XElement(WordNs + "r",
+                new XElement(WordNs + "t",
+                    new XAttribute(XNamespace.Xmlns + "space", "preserve"),
+                    text)));
+
+        var doc = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XProcessingInstruction("mso-application", "progid=\"Word.Document\""),
+            new XElement(PkgNs + "package",
+                new XAttribute(XNamespace.Xmlns + "pkg", PkgNs.NamespaceName),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/_rels/.rels"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-package.relationships+xml"),
+                    new XAttribute(PkgNs + "padding", "512"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(relNs + "Relationships",
+                            new XElement(relNs + "Relationship",
+                                new XAttribute("Id", "rId1"),
+                                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
+                                new XAttribute("Target", "word/document.xml"))))),
+                new XElement(PkgNs + "part",
+                    new XAttribute(PkgNs + "name", "/word/document.xml"),
+                    new XAttribute(PkgNs + "contentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"),
+                    new XElement(PkgNs + "xmlData",
+                        new XElement(WordNs + "document",
+                            new XAttribute(XNamespace.Xmlns + "w", WordNs.NamespaceName),
+                            new XElement(WordNs + "body", p))))));
+
+        return doc.ToString(SaveOptions.DisableFormatting);
+    }
+
+    private static (string? PrefixText, MathNode? CleanAst, string? SuffixText) ExtractExcludedThereforeBecause(MathNode ast)
+    {
+        static bool IsExcludedChar(char c) => c is '\u2234' or '\u2235'; // ∴ or ∵
+
+        static string? GetRunText(MathNode n) => n switch
+        {
+            MathIdentifierNode id => id.Text,
+            MathOperatorNode op => op.Text,
+            MathTextNode txt => txt.Text,
+            MathSpaceNode => " ",
+            _ => null
+        };
+
+        static MathNode RebuildRunText(MathNode n, string newText) => n switch
+        {
+            MathIdentifierNode id => id with { Text = newText },
+            MathOperatorNode op => op with { Text = newText },
+            MathTextNode txt => txt with { Text = newText },
+            _ => n
+        };
+
+        var items = ast is MathRowNode row
+            ? row.Children.ToList()
+            : [ast];
+
+        var prefixSb = new StringBuilder();
+        while (items.Count > 0)
+        {
+            string? t = GetRunText(items[0]);
+            if (t is null) break;
+
+            int idx = 0;
+            while (idx < t.Length && (IsExcludedChar(t[idx]) || (prefixSb.Length > 0 && char.IsWhiteSpace(t[idx]))))
+                idx++;
+            if (idx == 0 && t.Length > 0 && char.IsWhiteSpace(t[0]))
+            {
+                // Leading whitespace before ∴/∵
+                int ws = 0;
+                while (ws < t.Length && char.IsWhiteSpace(t[ws])) ws++;
+                if (ws < t.Length && IsExcludedChar(t[ws]))
+                {
+                    idx = ws;
+                    while (idx < t.Length && (IsExcludedChar(t[idx]) || char.IsWhiteSpace(t[idx])))
+                        idx++;
+                }
+            }
+
+            if (idx == 0) break;
+            prefixSb.Append(t[..idx]);
+            if (idx == t.Length)
+                items.RemoveAt(0);
+            else
+            {
+                items[0] = RebuildRunText(items[0], t[idx..]);
+                break;
+            }
+        }
+
+        var suffixSb = new StringBuilder();
+        while (items.Count > 0)
+        {
+            string? t = GetRunText(items[^1]);
+            if (t is null) break;
+
+            int idx = t.Length;
+            while (idx > 0 && (IsExcludedChar(t[idx - 1]) || (suffixSb.Length > 0 && char.IsWhiteSpace(t[idx - 1]))))
+                idx--;
+            if (idx == t.Length && t.Length > 0 && char.IsWhiteSpace(t[^1]))
+            {
+                int ws = t.Length;
+                while (ws > 0 && char.IsWhiteSpace(t[ws - 1])) ws--;
+                if (ws > 0 && IsExcludedChar(t[ws - 1]))
+                {
+                    idx = ws;
+                    while (idx > 0 && (IsExcludedChar(t[idx - 1]) || char.IsWhiteSpace(t[idx - 1])))
+                        idx--;
+                }
+            }
+
+            if (idx == t.Length) break;
+            suffixSb.Insert(0, t[idx..]);
+            if (idx == 0)
+                items.RemoveAt(items.Count - 1);
+            else
+            {
+                items[^1] = RebuildRunText(items[^1], t[..idx]);
+                break;
+            }
+        }
+
+        string? prefix = prefixSb.Length > 0 ? prefixSb.ToString() : null;
+        string? suffix = suffixSb.Length > 0 ? suffixSb.ToString() : null;
+        MathNode? cleanAst = items.Count switch
+        {
+            0 => null,
+            1 => items[0],
+            _ => new MathRowNode(items)
+        };
+
+        return (prefix, cleanAst, suffix);
     }
 }
